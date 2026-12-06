@@ -1,0 +1,35 @@
+name: openvsx
+
+# 首次发布必须用 Open VSX 的 PAT；发布成功并存在活动版本后，
+# 才能改成 Trusted Publishing（OIDC），见 OPENVSX.md。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: 准备扩展文件
+        run: python tools/打包扩展.py
+      - name: 安装 ovsx
+        run: npm install -g ovsx
+      - name: 发布到 Open VSX
+        working-directory: vscode-zhc
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "缺少 OVSX_PAT：先在仓库 Settings → Secrets and variables → Actions 添加 Open VSX token。"
+            exit 1
+          fi
+          ovsx publish -p "$OVSX_PAT"
