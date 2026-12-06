@@ -47,4 +47,22 @@ if (!fs.existsSync(coursePath)) {
   throw new Error("缺少课程文档：教学/大纲.md");
 }
 
+const language = require("./language-configuration.json");
+const autoOpens = new Set(
+  (language.autoClosingPairs || []).map((pair) => pair.open)
+);
+for (const character of ["（", "｛", "【", "《", "“", "‘", "「", "『"]) {
+  if (!autoOpens.has(character)) {
+    throw new Error("缺少全角自动配对：" + character);
+  }
+}
+const bracketOpens = new Set(
+  (language.brackets || []).map((pair) => pair[0])
+);
+for (const character of ["（", "｛", "【", "《"]) {
+  if (!bracketOpens.has(character)) {
+    throw new Error("缺少全角括号匹配：" + character);
+  }
+}
+
 console.log("补全数据 " + data.items.length + " 条，检查通过");

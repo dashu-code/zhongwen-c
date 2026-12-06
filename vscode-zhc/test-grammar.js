@@ -42,6 +42,7 @@ async function main() {
     '    如果 (分数 >= 60) { 返回 1; }',
     "    整数 总数 ＝ １ ＋ ２；",
     "    输出（“全角引号”）；",
+    "    输出（“甲”， “乙”）；",
     "    // 注释",
     "    ／／ 全角注释",
     "}",
@@ -67,6 +68,9 @@ async function main() {
     "string.quoted.double.zhc",
     "comment.line.double-slash.zhc",
     "keyword.operator.zhc",
+    "punctuation.definition.block.zhc",
+    "punctuation.terminator.zhc",
+    "punctuation.separator.zhc",
   ];
   for (const scope of required) {
     if (!scopes.has(scope)) {

@@ -11,7 +11,8 @@
     { "include": "#control" },
     { "include": "#functions" },
     { "include": "#numbers" },
-    { "include": "#operators" }
+    { "include": "#operators" },
+    { "include": "#punctuation" }
   ],
   "repository": {
     "preprocessor": {
@@ -120,6 +121,26 @@
         {
           "name": "keyword.operator.zhc",
           "match": "(\\+\\+|--|->|==|!=|<=|>=|&&|\\|\\||<<|>>|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|\\+|-|\\*|/|%|<|>|!|&|\\||\\^|~|\\?|:|＝|＋|－|＊|／|＜|＞|＆|｜|！|？|％)"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.zhc",
+          "match": "[,，、]"
+        },
+        {
+          "name": "punctuation.terminator.zhc",
+          "match": "[;；。]"
+        },
+        {
+          "name": "punctuation.separator.key-value.zhc",
+          "match": "[：:]"
+        },
+        {
+          "name": "punctuation.definition.block.zhc",
+          "match": "[{}()\\[\\]（）｛｝【】《》＜＞〈〉]"
         }
       ]
     }
