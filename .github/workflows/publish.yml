@@ -1,0 +1,34 @@
+name: publish
+
+# 用 GitHub Actions 的 OIDC 受信任发布，不存 PAT。
+# 前置：
+# 1. 在 Marketplace 发布者页 → Trusted Publishing 创建策略，
+#    填仓库 owner/name 和 workflow 文件名（本文件是 publish.yml）。
+# 2. package.json 的版本要先 bump，再打 v* tag。
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 准备扩展文件
+        run: python tools/打包扩展.py
+      - name: 安装 vsce
+        run: npm install -g @vscode/vsce
+      - name: 发布
+        working-directory: vscode-zhc
+        run: vsce publish --oidc
