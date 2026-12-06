@@ -22,11 +22,11 @@ python tools/跑测试.py
 python tools/打包扩展.py
 ```
 
-生成 `dist/zhc-<version>.vsix`。扩展里的 `zhc.py` 和 `教学/` 是打包时从仓库根目录复制的，不要直接改扩展目录里的副本。
+生成 `dist/zhc-<version>.vsix`。扩展里的 `zhc.py`、`LICENSE`、`CHANGELOG.md` 是打包时从仓库根目录复制的；`教学/` 不再打包，课程只放 GitHub 的 `COURSE.md`。
 
 ## 提交
 
 - 提交前跑一遍 `python tools/跑测试.py`；
 - 如果改了词表，重跑 `python tools/生成补全数据.py`；
-- 如果改了扩展命令或界面，在 VS Code 里实际点一次 ▶ 和 📖；
+- 如果改了扩展命令或界面，在 VS Code 里实际点一次 ▶；
 - PR 说明改了什么、为什么改、怎么验证。

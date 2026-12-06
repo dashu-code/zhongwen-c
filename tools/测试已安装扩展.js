@@ -8,7 +8,7 @@ const installed = path.join(
   process.env.USERPROFILE,
   ".vscode",
   "extensions",
-  "zhongwen-code.zhc-0.2.1"
+  "zhongwen-code.zhc-0.3.0"
 );
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "zhc-no-script-"));
 const file = path.join(workspace, "测试.zhc");
@@ -118,11 +118,6 @@ extension.activate({
   }
   if (!fs.existsSync(captured.zhcPath)) {
     throw new Error("解析到的 zhc.py 不存在");
-  }
-  await commands["zhc.course"]();
-  console.log("课程命令:", captured.executeCommand || "无");
-  if (captured.executeCommand !== "markdown.showPreview") {
-    throw new Error("课程命令没有打开 Markdown 预览");
   }
   console.log("已安装扩展的解析逻辑通过");
 })().catch((error) => {

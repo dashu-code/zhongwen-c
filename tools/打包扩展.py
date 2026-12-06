@@ -17,11 +17,9 @@ shutil.copy2(ROOT / "zhc.py", EXT / "zhc.py")
 for name in ("LICENSE", "CHANGELOG.md"):
     shutil.copy2(ROOT / name, EXT / name)
 
-teaching_source = ROOT / "教学"
 teaching_target = EXT / "教学"
-teaching_target.mkdir(exist_ok=True)
-for doc in teaching_source.glob("*.md"):
-    shutil.copy2(doc, teaching_target / doc.name)
+if teaching_target.exists():
+    shutil.rmtree(teaching_target)
 
 package = json.loads((EXT / "package.json").read_text(encoding="utf-8"))
 version = package["version"]

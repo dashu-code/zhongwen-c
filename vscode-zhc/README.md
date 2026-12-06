@@ -1,12 +1,12 @@
 # 中文 C · VS Code 扩展
 
-装一次，之后打开 `.zhc` 文件：高亮、补全、悬停、点 ▶ 运行、📖 看课程。不打开终端，不弹黑框。
+装一次，之后打开 `.zhc` 文件：高亮、补全、悬停、点 ▶ 运行。不打开终端，不弹黑框。
 
 ## 安装
 
 在 VS Code 扩展面板搜 **中文 C**，或 `zhongwen-code.zhc`，点 **Install**，然后 `Ctrl+Shift+P` → `Developer: Reload Window`。
 
-也可以从 VSIX 装：扩展面板右上角 `...` → 「从 VSIX 安装…」→ 选 `dist/zhc-0.2.1.vsix`，再重载窗口。
+也可以从 VSIX 装：扩展面板右上角 `...` → 「从 VSIX 安装…」→ 选 `dist/zhc-0.3.0.vsix`，再重载窗口。
 
 ## 三步开始
 
@@ -16,7 +16,13 @@
 
 程序里有 `输入` 时，点 ▶ 会先弹一个输入框，多个值用空格隔开。
 
-编辑器右上角 📖 打开课程。
+## 课程
+
+课程在 GitHub，不打包进扩展：
+
+<https://github.com/dashu-code/zhongwen-c/blob/main/COURSE.md>
+
+Bilibili 链接以后也放在这个页面。
 
 ## 补全
 
@@ -43,6 +49,5 @@ Python 3.10+ 和 `gcc` 在 PATH。缺了运行时会提示，不会打开终端�
 
 - 「中文 C: 运行当前文件」：▶ 按钮或 `Ctrl+Enter`
 - 「中文 C: 新建示例文件」
-- 「中文 C: 打开课程」：📖 按钮
 - 「中文 C: 查看翻译结果」：新开一个 C 文件看生成的代码
 

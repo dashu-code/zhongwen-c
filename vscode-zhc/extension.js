@@ -1,4 +1,4 @@
-// 中文 C 的 VS Code 扩展：高亮由 TextMate 语法负责，这里管补全、悬停、一键运行和课程。
+// 中文 C 的 VS Code 扩展：高亮由 TextMate 语法负责，这里管补全、悬停和一键运行。
 const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
@@ -445,17 +445,6 @@ async function newFile() {
   );
 }
 
-async function openCourse(context) {
-  const uri = vscode.Uri.file(
-    context.asAbsolutePath(path.join("教学", "大纲.md"))
-  );
-  if (!fs.existsSync(uri.fsPath)) {
-    vscode.window.showErrorMessage("找不到课程文档。");
-    return;
-  }
-  await vscode.commands.executeCommand("markdown.showPreview", uri);
-}
-
 function activate(context) {
   extensionContext = context;
 
@@ -488,8 +477,7 @@ function activate(context) {
     vscode.commands.registerCommand("zhc.translate", () =>
       translateCurrentFile(context)
     ),
-    vscode.commands.registerCommand("zhc.newFile", newFile),
-    vscode.commands.registerCommand("zhc.course", () => openCourse(context))
+    vscode.commands.registerCommand("zhc.newFile", newFile)
   );
 
   const welcomed = context.globalState.get("zhc.welcomed");
@@ -498,15 +486,11 @@ function activate(context) {
     vscode.window
       .showInformationMessage(
         "中文 C 已就绪：点编辑器右上角 ▶ 运行，Ctrl+Enter 也可以。",
-        "新建示例",
-        "打开课程"
+        "新建示例"
       )
       .then((choice) => {
         if (choice === "新建示例") {
           vscode.commands.executeCommand("zhc.newFile");
-        }
-        if (choice === "打开课程") {
-          vscode.commands.executeCommand("zhc.course");
         }
       });
   }
