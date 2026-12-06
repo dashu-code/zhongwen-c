@@ -75,20 +75,21 @@ function expectNoEdit(name, text, offset) {
   }
 }
 
-expectEdit("单个括号", "输出(你好)", 3, "（");
-expectEdit("成对括号", "输出()", 3, "（）");
-expectEdit("分号", "输出;", 3, "；");
-expectEdit("等号", "整数 a=b", 5, "＝");
-expectEdit("引号成对", '输出("")', 4, "“”");
+expectEdit("单个括号", "输出（你好）", 3, "(");
+expectEdit("成对括号", "输出（）", 3, "()");
+expectEdit("闭合括号", "输出（）", 4, "()");
+expectEdit("分号", "输出；", 3, ";");
+expectEdit("等号", "整数 a＝b", 5, "=");
+expectEdit("引号成对", '输出（“”）', 4, '""');
 
-expectNoEdit("字符串里的分号", '输出("a;b")', 6);
-expectNoEdit("注释里的分号", "// ;", 4);
-expectNoEdit("块注释里的括号", "/* ( */", 4);
+expectNoEdit("字符串里的分号", '输出（“a；b”）', 6);
+expectNoEdit("注释里的分号", "／／ ；", 4);
+expectNoEdit("块注释里的括号", "／＊ （ ＊／", 4);
 
-if (!insideStringOrComment('输出("a;b') || !insideStringOrComment("// ;")) {
+if (!insideStringOrComment('输出（“a；b') || !insideStringOrComment("／／ ；")) {
   throw new Error("字符串/注释识别失败");
 }
-if (insideStringOrComment("输出(")) {
+if (insideStringOrComment("输出（")) {
   throw new Error("代码位置被误判成字符串");
 }
 

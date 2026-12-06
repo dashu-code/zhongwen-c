@@ -2,7 +2,7 @@
   "name": "zhc",
   "displayName": "中文 C",
   "description": "在 VS Code 里写中文 C：高亮、补全、悬停、一键运行",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "zhongwen-code",
   "engines": {
     "vscode": "^1.80.0"
@@ -102,10 +102,10 @@
           "default": "",
           "description": "留空时先用工作区根目录的 zhc.py，再用扩展自带的副本。"
         },
-        "zhc.autoFullWidth": {
+        "zhc.autoHalfWidth": {
           "type": "boolean",
           "default": true,
-          "description": "在 .zhc 文件里输入半角语法符号时自动转成全角。"
+          "description": "在 .zhc 文件里输入全角语法符号时自动转成英文/半角符号。"
         }
       }
     },

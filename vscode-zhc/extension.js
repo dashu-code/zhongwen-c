@@ -236,18 +236,28 @@ function needsInput(source) {
   return /(输入|读入)\s*\(|scanf\s*\(/.test(source);
 }
 
-const FULL_WIDTH = {
-  "(": "（", ")": "）", "{": "｛", "}": "｝",
-  "[": "【", "]": "】", ";": "；", ",": "，",
-  ":": "：", "<": "＜", ">": "＞", "=": "＝",
-  "+": "＋", "-": "－", "*": "＊", "/": "／",
-  "%": "％", "!": "！", "&": "＆", "|": "｜",
-  "^": "＾", "~": "～", "?": "？", "#": "＃",
-  '"': "“", "'": "‘",
+const TO_ASCII = {
+  "（": "(", "）": ")", "｛": "{", "｝": "}", "【": "[", "】": "]",
+  "；": ";", "，": ",", "：": ":", "、": ",", "。": ";",
+  "＜": "<", "＞": ">", "〈": "<", "〉": ">", "《": "<", "》": ">",
+  "＝": "=", "＋": "+", "－": "-", "＊": "*", "／": "/",
+  "％": "%", "！": "!", "＆": "&", "｜": "|", "＾": "^",
+  "～": "~", "？": "?", "＃": "#", "“": '"', "”": '"',
+  "‘": "'", "’": "'", "「": '"', "」": '"', "『": "'", "』": "'",
 };
-const PAIR_CLOSE = { "(": ")", "{": "}", "[": "]", '"': '"', "'": "'" };
-const PAIR_CLOSE_FULL = { "(": "）", "{": "｝", "[": "】", '"': "”", "'": "’" };
-const ON_TYPE_TRIGGERS = Object.keys(FULL_WIDTH);
+const PAIR_CLOSE = {
+  "（": "）", "｛": "｝", "【": "】", "“": "”", "‘": "’",
+  "〈": "〉", "《": "》", "「": "」", "『": "』",
+};
+const PAIR_CLOSE_ASCII = {
+  "（": ")", "｛": "}", "【": "]", "“": '"', "‘": "'",
+  "〈": "<", "《": "<", "「": '"', "『": "'",
+};
+const PAIR_OPEN = {
+  "）": "（", "｝": "｛", "】": "【", "”": "“", "’": "‘",
+  "〉": "〈", "》": "《", "」": "「", "』": "『",
+};
+const ON_TYPE_TRIGGERS = Object.keys(TO_ASCII);
 
 function insideStringOrComment(text) {
   let i = 0;
@@ -353,7 +363,7 @@ function insideStringOrComment(text) {
 }
 
 function onTypeFormatting(document, position) {
-  if (!vscode.workspace.getConfiguration("zhc").get("autoFullWidth", true)) {
+  if (!vscode.workspace.getConfiguration("zhc").get("autoHalfWidth", true)) {
     return [];
   }
   const offset = document.offsetAt(position);
@@ -363,7 +373,7 @@ function onTypeFormatting(document, position) {
   const text = document.getText();
   const startOffset = offset - 1;
   const typed = text.slice(startOffset, offset);
-  if (!(typed in FULL_WIDTH)) {
+  if (!(typed in TO_ASCII)) {
     return [];
   }
   if (insideStringOrComment(text.slice(0, startOffset))) {
@@ -379,14 +389,31 @@ function onTypeFormatting(document, position) {
           document.positionAt(startOffset),
           document.positionAt(offset + 1)
         ),
-        FULL_WIDTH[typed] + PAIR_CLOSE_FULL[typed]
+        TO_ASCII[typed] + PAIR_CLOSE_ASCII[typed]
       ),
     ];
   }
+
+  const open = PAIR_OPEN[typed];
+  if (open) {
+    const previous = text.slice(startOffset - 1, startOffset);
+    if (previous === open) {
+      return [
+        vscode.TextEdit.replace(
+          new vscode.Range(
+            document.positionAt(startOffset - 1),
+            position
+          ),
+          TO_ASCII[open] + TO_ASCII[typed]
+        ),
+      ];
+    }
+  }
+
   return [
     vscode.TextEdit.replace(
       new vscode.Range(document.positionAt(startOffset), position),
-      FULL_WIDTH[typed]
+      TO_ASCII[typed]
     ),
   ];
 }
