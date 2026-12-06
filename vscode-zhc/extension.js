@@ -251,12 +251,19 @@ const PAIR_CLOSE = {
 };
 const PAIR_CLOSE_ASCII = {
   "（": ")", "｛": "}", "【": "]", "“": '"', "‘": "'",
-  "〈": "<", "《": "<", "「": '"', "『": "'",
+  "〈": ">", "《": ">", "「": '"', "『": "'",
 };
 const PAIR_OPEN = {
   "）": "（", "｝": "｛", "】": "【", "”": "“", "’": "‘",
   "〉": "〈", "》": "《", "」": "「", "』": "『",
 };
+for (let i = 0; i < 10; i += 1) {
+  TO_ASCII[String.fromCharCode(0xff10 + i)] = String(i);
+}
+for (let i = 0; i < 26; i += 1) {
+  TO_ASCII[String.fromCharCode(0xff21 + i)] = String.fromCharCode(65 + i);
+  TO_ASCII[String.fromCharCode(0xff41 + i)] = String.fromCharCode(97 + i);
+}
 const ON_TYPE_TRIGGERS = Object.keys(TO_ASCII);
 
 function insideStringOrComment(text) {
