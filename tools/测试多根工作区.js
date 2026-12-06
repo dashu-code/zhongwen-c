@@ -69,6 +69,12 @@ const mockVscode = {
       captured.error = message;
       return Promise.resolve(undefined);
     },
+    createOutputChannel: () => ({
+      clear() {},
+      show() {},
+      appendLine() {},
+      dispose() {},
+    }),
     showTextDocument: () => Promise.resolve({}),
     createWebviewPanel: () => panel,
   },

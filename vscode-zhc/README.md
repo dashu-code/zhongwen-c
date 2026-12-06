@@ -6,13 +6,13 @@
 
 在 VS Code 扩展面板搜 **中文 C**，或 `zhongwen-code.zhc`，点 **Install**，然后 `Ctrl+Shift+P` → `Developer: Reload Window`。
 
-也可以从 VSIX 装：扩展面板右上角 `...` → 「从 VSIX 安装…」→ 选 `dist/zhc-0.3.0.vsix`，再重载窗口。
+也可以从 VSIX 装：扩展面板右上角 `...` → 「从 VSIX 安装…」→ 选 `dist/zhc-0.4.0.vsix`，再重载窗口。
 
 ## 三步开始
 
 1. `Ctrl+Shift+P` → 「中文 C: 新建示例文件」。
 2. `Ctrl+S` 保存成 `.zhc`。
-3. 点编辑器右上角 ▶，或按 `Ctrl+Enter`；右边弹出「中文 C 输出」。
+3. 点编辑器右上角 ▶，或按 `Ctrl+Enter`；底部打开「输出」面板。
 
 程序里有 `输入` 时，点 ▶ 会先弹一个输入框，多个值用空格隔开。
 
@@ -50,4 +50,5 @@ Python 3.10+ 和 `gcc` 在 PATH。缺了运行时会提示，不会打开终端�
 - 「中文 C: 运行当前文件」：▶ 按钮或 `Ctrl+Enter`
 - 「中文 C: 新建示例文件」
 - 「中文 C: 查看翻译结果」：新开一个 C 文件看生成的代码
+
 

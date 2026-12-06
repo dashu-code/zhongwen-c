@@ -8,7 +8,7 @@ const installed = path.join(
   process.env.USERPROFILE,
   ".vscode",
   "extensions",
-  "zhongwen-code.zhc-0.3.0"
+  "zhongwen-code.zhc-0.4.0"
 );
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "zhc-no-script-"));
 const file = path.join(workspace, "测试.zhc");
@@ -78,6 +78,12 @@ const mockVscode = {
       captured.error = message;
       return Promise.resolve(undefined);
     },
+    createOutputChannel: () => ({
+      clear() {},
+      show() {},
+      appendLine() {},
+      dispose() {},
+    }),
     showTextDocument: () => Promise.resolve({}),
     createWebviewPanel: () => panel,
   },

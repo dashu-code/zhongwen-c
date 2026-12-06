@@ -6,7 +6,7 @@ const data = require("./data.json");
 const runner = require("./runner");
 
 let extensionContext;
-let outputPanel;
+let outputChannel;
 
 const STARTER = [
   "#包含 <输入输出文件>",
@@ -236,105 +236,41 @@ function needsInput(source) {
   return /(输入|读入)\s*\(|scanf\s*\(/.test(source);
 }
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (character) => {
-    switch (character) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      default:
-        return "&#39;";
-    }
-  });
+function getOutput() {
+  if (!outputChannel) {
+    outputChannel = vscode.window.createOutputChannel("中文 C");
+  }
+  return outputChannel;
 }
 
-function outputHtml(text, options = {}) {
-  const label = options.label || "";
-  const errorClass = options.error ? " error" : "";
-  return `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<style>
-  body {
-    margin: 0;
-    padding: 18px 20px;
-    background: #F7F4ED;
-    color: #1F1E1D;
-    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  .bar { color: #6E6A63; font-size: 12px; margin-bottom: 12px; }
-  pre {
-    margin: 0;
-    padding: 16px 18px;
-    background: #FFFDF9;
-    border: 1px solid #E6E1D6;
-    border-radius: 12px;
-    font-family: "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
-    font-size: 13.5px;
-    line-height: 1.8;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-  pre.error { color: #A33A2A; }
-</style>
-</head>
-<body>
-  <div class="bar">${escapeHtml(label)}</div>
-  <pre class="${errorClass}">${escapeHtml(text)}</pre>
-</body>
-</html>`;
-}
-
-function ensurePanel() {
-  if (outputPanel) {
-    outputPanel.reveal(vscode.ViewColumn.Beside);
-    return outputPanel;
-  }
-  outputPanel = vscode.window.createWebviewPanel(
-    "zhc.output",
-    "中文 C 输出",
-    vscode.ViewColumn.Beside,
-    { enableScripts: false, retainContextWhenHidden: true }
-  );
-  outputPanel.onDidDispose(() => {
-    outputPanel = undefined;
-  });
-  return outputPanel;
-}
-
-function renderResult(panel, result) {
+function renderResult(channel, result) {
   if (result.missingPython) {
-    panel.webview.html = outputHtml(
-      "没找到 Python。请先安装 Python 3.10 或更新版本，然后重试。",
-      { error: true, label: "缺少运行环境" }
+    channel.appendLine(
+      "✗ 没找到 Python。请先安装 Python 3.10 或更新版本，然后重试。"
     );
     return;
   }
   if (result.timedOut) {
-    panel.webview.html = outputHtml("运行超过 20 秒，已经停止。", {
-      error: true,
-      label: "超时",
-    });
+    channel.appendLine("✗ 运行超过 20 秒，已经停止。");
+    return;
+  }
+  if (result.error) {
+    channel.appendLine("✗ " + String(result.error));
     return;
   }
 
-  const text =
-    [result.stdout || "", result.stderr || ""]
-      .filter((part) => part.trim())
-      .join("\n")
-      .trim() || "（没有输出）";
-  const failed = !result.ok;
-  const label = failed
-    ? "运行失败 · 退出码 " + result.code
-    : "运行完成 · " + result.duration + " ms";
-  panel.webview.html = outputHtml(text, { error: failed, label });
+  const ok = result.ok !== false;
+  const duration =
+    typeof result.duration === "number" ? " · " + result.duration + " ms" : "";
+  const code = ok ? "" : " · 退出码 " + (result.code ?? "?");
+  channel.appendLine((ok ? "✓ 运行完成" : "✗ 运行失败") + duration + code);
+  channel.appendLine("");
+
+  const text = [result.stdout || "", result.stderr || ""]
+    .filter((part) => part.trim())
+    .join("\n")
+    .trim();
+  channel.appendLine(text || "（没有输出）");
 }
 
 async function runCurrentFile(context) {
@@ -364,11 +300,17 @@ async function runCurrentFile(context) {
     }
   }
 
-  const panel = ensurePanel();
-  panel.webview.html = outputHtml("运行中…", { label: "正在编译并运行" });
+  const channel = getOutput();
+  channel.clear();
+  channel.show(true);
+  channel.appendLine("▶ 运行 " + path.basename(file));
 
   const script = resolveScript(context);
   if (!fs.existsSync(script)) {
+    channel.appendLine("");
+    channel.appendLine(
+      "✗ 找不到 zhc.py：扩展安装不完整，请重新安装中文 C。"
+    );
     vscode.window.showErrorMessage(
       "找不到 zhc.py：扩展安装不完整，请重新安装中文 C。"
     );
@@ -381,12 +323,12 @@ async function runCurrentFile(context) {
       pythonCandidates: pythonCandidates(),
       stdinText,
     });
-    renderResult(panel, result);
+    channel.appendLine("");
+    renderResult(channel, result);
   } catch (error) {
-    panel.webview.html = outputHtml(String(error), {
-      error: true,
-      label: "运行器出错",
-    });
+    channel.appendLine("");
+    channel.appendLine("✗ 运行器出错");
+    channel.appendLine(String(error));
   }
 }
 
@@ -497,9 +439,9 @@ function activate(context) {
 }
 
 function deactivate() {
-  if (outputPanel) {
-    outputPanel.dispose();
-    outputPanel = undefined;
+  if (outputChannel) {
+    outputChannel.dispose();
+    outputChannel = undefined;
   }
 }
 
