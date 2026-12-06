@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>课程 · 中文 C</title>
+<style>
+  :root {
+    --bg: #F7F4ED;
+    --panel: #FFFDF9;
+    --ink: #1F1E1D;
+    --muted: #6E6A63;
+    --faint: #9A948A;
+    --line: #E6E1D6;
+    --line-strong: #D6CFC1;
+    --accent: #D97757;
+    --accent-dark: #C4633F;
+    --accent-soft: #F6E3DA;
+    --mono: "Cascadia Code", "SFMono-Regular", Consolas, "Microsoft YaHei", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    --serif: Georgia, "Songti SC", "STSong", "SimSun", serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  ::selection { background: var(--accent-soft); }
+
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 22px 32px 16px;
+    flex: none;
+  }
+  .brand {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    text-decoration: none;
+    color: inherit;
+  }
+  .mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #FFF9F4;
+    display: grid;
+    place-items: center;
+    font-family: var(--serif);
+    font-size: 23px;
+    font-weight: 700;
+    line-height: 1;
+    user-select: none;
+  }
+  .brand h1 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 22px;
+    font-weight: 600;
+  }
+  .brand p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+
+  .ghost {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    padding: 8px 14px;
+    transition: border-color .15s ease, color .15s ease;
+    white-space: nowrap;
+  }
+  .ghost:hover { color: var(--ink); border-color: var(--line-strong); }
+
+  .layout {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 18px;
+    padding: 0 32px 24px;
+  }
+
+  .side {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: auto;
+    padding: 12px;
+  }
+  .side-title {
+    font-size: 11px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--faint);
+    padding: 6px 10px 10px;
+  }
+  .list { display: flex; flex-direction: column; gap: 2px; }
+  .item {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13.5px;
+    text-align: left;
+    padding: 9px 11px;
+    border-radius: 9px;
+    cursor: pointer;
+    line-height: 1.5;
+    transition: background .15s ease, color .15s ease;
+  }
+  .item:hover { background: #F4EFE4; color: var(--ink); }
+  .item.active { background: var(--accent-soft); color: #6B3222; font-weight: 600; }
+
+  .content {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: auto;
+    padding: 34px 44px 60px;
+  }
+
+  .doc { max-width: 860px; margin: 0 auto; color: #2B2A27; }
+  .doc h1, .doc h2, .doc h3, .doc h4 {
+    font-family: var(--serif);
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.35;
+  }
+  .doc h1 { font-size: 30px; margin: 4px 0 18px; }
+  .doc h2 {
+    font-size: 22px;
+    margin: 34px 0 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+  .doc h3 { font-size: 17px; margin: 24px 0 8px; }
+  .doc p { margin: 12px 0; line-height: 1.9; font-size: 14.5px; }
+  .doc strong { color: var(--ink); }
+  .doc ul, .doc ol { margin: 10px 0 14px; padding-left: 24px; }
+  .doc li { line-height: 1.85; margin: 4px 0; font-size: 14.5px; }
+  .doc code {
+    font-family: var(--mono);
+    font-size: .92em;
+    background: #F1ECE1;
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  .doc pre {
+    background: #F1ECE1;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 18px;
+    overflow: auto;
+    margin: 14px 0 18px;
+  }
+  .doc pre code { background: transparent; padding: 0; font-size: 13px; line-height: 1.7; }
+  .doc .table-wrap { overflow-x: auto; margin: 14px 0 18px; }
+  .doc table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  .doc th, .doc td {
+    border: 1px solid var(--line);
+    padding: 8px 10px;
+    text-align: left;
+    vertical-align: top;
+    line-height: 1.65;
+  }
+  .doc th { background: #F6F1E6; font-weight: 600; }
+  .doc blockquote {
+    margin: 14px 0;
+    padding: 2px 0 2px 16px;
+    border-left: 3px solid var(--accent);
+    color: var(--muted);
+  }
+  .doc blockquote p { margin: 6px 0; }
+  .doc a { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 3px; }
+  .doc hr { border: 0; border-top: 1px solid var(--line); margin: 26px 0; }
+  .loading { color: var(--faint); }
+
+  @media (max-width: 900px) {
+    body { overflow: auto; }
+    .top { padding: 18px; }
+    .layout { grid-template-columns: 1fr; padding: 0 18px 18px; }
+    .side { max-height: 190px; }
+    .content { padding: 22px 18px 40px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="/">
+    <span class="mark" aria-hidden="true">C</span>
+    <div>
+      <h1>课程</h1>
+      <p>大纲、10 课教案、教师手册</p>
+    </div>
+  </a>
+  <a class="ghost" href="/">← 回到编辑器</a>
+</header>
+
+<main class="layout">
+  <aside class="side">
+    <div class="side-title">目录</div>
+    <div class="list" id="list"></div>
+  </aside>
+  <section class="content" id="scroll">
+    <article class="doc" id="doc"><p class="loading">正在读取课程…</p></article>
+  </section>
+</main>
+
+<script>
+  const listEl = document.getElementById("list");
+  const docEl = document.getElementById("doc");
+  const scrollEl = document.getElementById("scroll");
+  let docs = [];
+  let activeButton = null;
+
+  async function open(slug, button) {
+    if (activeButton) activeButton.classList.remove("active");
+    activeButton = button || null;
+    if (activeButton) activeButton.classList.add("active");
+
+    try {
+      const response = await fetch("/api/lesson?slug=" + encodeURIComponent(slug));
+      if (!response.ok) throw new Error("读不到文档");
+      const data = await response.json();
+      docEl.innerHTML = data.html;
+      document.title = data.title + " · 中文 C";
+      scrollEl.scrollTop = 0;
+    } catch (error) {
+      docEl.innerHTML = "<p class='loading'>读不到这篇文档：" + error.message + "</p>";
+    }
+  }
+
+  async function boot() {
+    try {
+      const response = await fetch("/api/lessons");
+      const data = await response.json();
+      docs = data.items || [];
+    } catch (error) {
+      docEl.innerHTML = "<p class='loading'>连不上本地服务。</p>";
+      return;
+    }
+
+    if (!docs.length) {
+      docEl.innerHTML = "<p class='loading'>没有找到教学文档。</p>";
+      return;
+    }
+
+    docs.forEach((doc, index) => {
+      const button = document.createElement("button");
+      button.className = "item";
+      button.textContent = doc.title;
+      button.addEventListener("click", () => open(doc.slug, button));
+      listEl.appendChild(button);
+    });
+
+    open(docs[0].slug, listEl.firstElementChild);
+  }
+
+  boot();
+</script>
+</body>
+</html>

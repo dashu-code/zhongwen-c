@@ -1,0 +1,131 @@
+{
+  "name": "zhc",
+  "displayName": "中文 C",
+  "description": "在 VS Code 里写中文 C：高亮、补全、悬停、一键运行、课程",
+  "version": "0.2.0",
+  "publisher": "zhongwen-c",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "中文",
+    "C",
+    "zhc"
+  ],
+  "activationEvents": [
+    "onLanguage:zhc",
+    "onCommand:zhc.newFile",
+    "onCommand:zhc.course",
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "icon": "media/icon.png",
+  "license": "MIT",
+  "pricing": "Free",
+  "galleryBanner": {
+    "color": "#F7F4ED",
+    "theme": "light"
+  },
+  "author": "中文 C contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dashu-code/zhongwen-c.git"
+  },
+  "homepage": "https://github.com/dashu-code/zhongwen-c#readme",
+  "bugs": {
+    "url": "https://github.com/dashu-code/zhongwen-c/issues"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "zhc",
+        "aliases": [
+          "中文 C",
+          "zhc"
+        ],
+        "extensions": [
+          ".zhc"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "zhc",
+        "scopeName": "source.zhc",
+        "path": "./syntaxes/zhc.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "zhc.run",
+        "title": "中文 C: 运行当前文件"
+      },
+      {
+        "command": "zhc.newFile",
+        "title": "中文 C: 新建示例文件"
+      },
+      {
+        "command": "zhc.course",
+        "title": "中文 C: 打开课程"
+      },
+      {
+        "command": "zhc.translate",
+        "title": "中文 C: 查看翻译结果"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "zhc.run",
+          "when": "editorLangId == zhc",
+          "group": "navigation@1",
+          "icon": "media/run.png"
+        },
+        {
+          "command": "zhc.course",
+          "when": "editorLangId == zhc",
+          "group": "navigation@2",
+          "icon": "media/book.png"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "zhc.run",
+        "key": "ctrl+enter",
+        "when": "editorLangId == zhc"
+      }
+    ],
+    "configuration": {
+      "title": "中文 C",
+      "properties": {
+        "zhc.python": {
+          "type": "string",
+          "default": "",
+          "description": "留空时自动尝试 python、py -3、python3。"
+        },
+        "zhc.script": {
+          "type": "string",
+          "default": "",
+          "description": "留空时先用工作区根目录的 zhc.py，再用扩展自带的副本。"
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[zhc]": {
+        "editor.quickSuggestions": {
+          "other": true,
+          "comments": false,
+          "strings": false
+        },
+        "editor.suggestOnTriggerCharacters": true,
+        "editor.tabSize": 4
+      }
+    }
+  }
+}
+

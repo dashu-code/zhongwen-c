@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>中文 C</title>
+<style>
+  :root {
+    --bg: #F7F4ED;
+    --panel: #FFFDF9;
+    --ink: #1F1E1D;
+    --muted: #6E6A63;
+    --faint: #9A948A;
+    --line: #E6E1D6;
+    --line-strong: #D6CFC1;
+    --accent: #D97757;
+    --accent-dark: #C4633F;
+    --accent-soft: #F6E3DA;
+    --error: #A33A2A;
+    --ok: #3F6B4F;
+    --mono: "Cascadia Code", "SFMono-Regular", Consolas, "Microsoft YaHei", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    --serif: Georgia, "Songti SC", "STSong", "SimSun", serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+  }
+
+  ::selection { background: var(--accent-soft); }
+
+  /* 顶栏 */
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 20px;
+    padding: 26px 34px 18px;
+  }
+
+  .brand { display: flex; gap: 14px; align-items: flex-start; }
+
+  .mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #FFF9F4;
+    display: grid;
+    place-items: center;
+    font-family: var(--serif);
+    font-size: 23px;
+    font-weight: 700;
+    line-height: 1;
+    user-select: none;
+    flex: none;
+  }
+
+  .brand h1 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 25px;
+    font-weight: 600;
+    letter-spacing: .01em;
+  }
+
+  .brand p {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .actions { display: flex; align-items: center; gap: 14px; }
+
+  .status { font-size: 13px; color: var(--muted); }
+
+  /* 主体 */
+  .layout {
+    display: grid;
+    grid-template-columns: 1.12fr .88fr;
+    gap: 18px;
+    padding: 0 34px 18px;
+    flex: 1;
+    min-height: 480px;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+
+  .label {
+    font-size: 11px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  .tools { display: flex; align-items: center; gap: 8px; }
+
+  button {
+    font: inherit;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+  }
+
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .primary {
+    background: var(--accent);
+    color: #FFF9F4;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 16px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .primary:hover { background: var(--accent-dark); }
+  .primary:disabled { opacity: .55; cursor: default; }
+
+  .primary kbd {
+    font: inherit;
+    font-size: 11px;
+    opacity: .72;
+    margin-left: 7px;
+  }
+
+  .ghost {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--muted);
+    font-size: 13px;
+    padding: 7px 12px;
+  }
+
+  a.ghost { text-decoration: none; display: inline-flex; align-items: center; }
+
+  .ghost:hover { color: var(--ink); border-color: var(--line-strong); }
+
+  .select {
+    appearance: none;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    padding: 7px 30px 7px 12px;
+    cursor: pointer;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%236E6A63' stroke-width='1.4' stroke-linecap='round'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 11px center;
+  }
+
+  .select:hover { border-color: var(--line-strong); color: var(--ink); }
+
+  textarea#code {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    border: 0;
+    outline: 0;
+    resize: none;
+    background: transparent;
+    color: #2B2A27;
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.8;
+    padding: 18px 20px;
+    tab-size: 4;
+  }
+
+  textarea#code:focus { background: #FFFCF6; }
+
+  .input-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 9px 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .input-row label {
+    font-size: 12px;
+    color: var(--faint);
+    white-space: nowrap;
+  }
+
+  .input-row input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    padding: 8px 10px;
+    outline: none;
+  }
+
+  .input-row input:focus { border-color: var(--accent); }
+
+  .tabs { display: flex; gap: 2px; }
+
+  .tab {
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    padding: 6px 11px;
+    border-radius: 8px;
+  }
+
+  .tab:hover { color: var(--ink); }
+  .tab.active { background: #F1ECE1; color: var(--ink); }
+
+  .meta { font-size: 12px; color: var(--faint); white-space: nowrap; }
+
+  .output {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    overflow: auto;
+    padding: 18px 20px;
+    font-family: var(--mono);
+    font-size: 13.5px;
+    line-height: 1.75;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #2B2A27;
+  }
+
+  .output.error { color: var(--error); }
+
+  .hidden { display: none; }
+
+  footer {
+    padding: 0 34px 16px;
+    color: var(--faint);
+    font-size: 12px;
+  }
+
+  .bye {
+    height: 100vh;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+
+  .bye h2 {
+    font-family: var(--serif);
+    font-weight: 600;
+    color: var(--ink);
+    margin: 6px 0 0;
+    font-size: 22px;
+  }
+
+  .bye p { margin: 0; font-size: 13px; }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 880px) {
+    .top { padding: 20px 18px 14px; }
+    .layout {
+      grid-template-columns: 1fr;
+      padding: 0 18px 14px;
+      min-height: 0;
+    }
+    .card { min-height: 320px; }
+    footer { padding: 0 18px 14px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">C</span>
+    <div>
+      <h1>中文 C</h1>
+      <p>用中文写 C，交给 gcc 编译</p>
+    </div>
+  </div>
+  <div class="actions">
+    <span class="status" id="status">就绪</span>
+    <a class="ghost" href="/lessons" target="_blank" rel="noopener">课程</a>
+    <button class="ghost" id="quit" title="关闭本地服务">退出</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="card">
+    <div class="card-head">
+      <span class="label">源代码</span>
+      <div class="tools">
+        <label class="sr-only" for="sample">示例</label>
+        <select id="sample" class="select"></select>
+        <button class="ghost" id="clear">清空</button>
+        <button class="primary" id="run">运行<kbd>Ctrl ↵</kbd></button>
+      </div>
+    </div>
+    <textarea id="code" spellcheck="false" wrap="off" aria-label="中文 C 源代码"></textarea>
+    <div class="input-row">
+      <label for="stdin">输入</label>
+      <input id="stdin" autocomplete="off"
+             placeholder="程序要读键盘时填这里，每行一条，例如 12">
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="out" role="tab">输出</button>
+        <button class="tab" data-tab="c" role="tab">翻译结果</button>
+      </div>
+      <span class="meta" id="meta"></span>
+    </div>
+    <pre id="out" class="output">点「运行」看结果，Ctrl+Enter 也可以。</pre>
+    <pre id="c" class="output hidden"></pre>
+  </section>
+</main>
+
+<footer>本地运行 · 代码不上传 · 需要 gcc 在 PATH 中</footer>
+
+<script>
+  const samples = [
+    {
+      name: "你好，世界",
+      input: "",
+      code: String.raw`#包含 <输入输出文件>
+
+整数 主函数()
+{
+    输出("你好，世界！\n");
+    返回 0;
+}`,
+    },
+    {
+      name: "1 加到 100",
+      input: "",
+      code: String.raw`#包含 <输入输出文件>
+
+整数 主函数()
+{
+    整数 和 = 0;
+    循环 (整数 i = 1; i <= 100; i = i + 1)
+    {
+        和 = 和 + i;
+    }
+    输出("1 加到 100 是 %d\n", 和);
+    返回 0;
+}`,
+    },
+    {
+      name: "数组与函数",
+      input: "",
+      code: String.raw`#包含 <输入输出文件>
+
+整数 最高分(整数 分数[], 整数 个数)
+{
+    整数 最高 = 分数[0];
+    循环 (整数 i = 1; i < 个数; i = i + 1)
+    {
+        如果 (分数[i] > 最高)
+        {
+            最高 = 分数[i];
+        }
+    }
+    返回 最高;
+}
+
+整数 平均分(整数 分数[], 整数 个数)
+{
+    整数 和 = 0;
+    循环 (整数 i = 0; i < 个数; i = i + 1)
+    {
+        和 = 和 + 分数[i];
+    }
+    返回 和 / 个数;
+}
+
+整数 主函数()
+{
+    整数 分数[5] = {90, 85, 77, 60, 95};
+    输出("平均分 %d，最高分 %d\n", 平均分(分数, 5), 最高分(分数, 5));
+    返回 0;
+}`,
+    },
+    {
+      name: "及格判断（要输入）",
+      input: "59\n",
+      code: String.raw`#包含 <输入输出文件>
+
+整数 主函数()
+{
+    整数 分数 = 0;
+    输出("请输入分数：");
+    输入("%d", &分数);
+
+    如果 (分数 >= 60)
+    {
+        输出("及格\n");
+    }
+    否则
+    {
+        输出("不及格\n");
+    }
+
+    返回 0;
+}`,
+    },
+    {
+      name: "全角符号",
+      input: "",
+      code: String.raw`＃包含《输入输出文件》
+
+整数 主函数（）
+｛
+　　输出（“全角：％d＼n”，１＋２）。
+　　返回 ０。
+｝`,
+    },
+    {
+      name: "结构体",
+      input: "",
+      code: String.raw`#包含 <输入输出文件>
+
+类型别名 结构体 坐标
+{
+    整数 x;
+    整数 y;
+} 点;
+
+整数 主函数()
+{
+    点 p = {3, 4};
+    输出("%d %d\n", p.x, p.y);
+    返回 0;
+}`,
+    },
+  ];
+
+  const $ = (selector) => document.querySelector(selector);
+  const codeEl = $("#code");
+  const stdinEl = $("#stdin");
+  const outEl = $("#out");
+  const cEl = $("#c");
+  const metaEl = $("#meta");
+  const statusEl = $("#status");
+  const runBtn = $("#run");
+  const sampleEl = $("#sample");
+
+  samples.forEach((sample, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = sample.name;
+    sampleEl.appendChild(option);
+  });
+
+  function loadSample(index) {
+    const sample = samples[index];
+    codeEl.value = sample.code;
+    stdinEl.value = sample.input;
+    outEl.textContent = "点「运行」看结果，Ctrl+Enter 也可以。";
+    outEl.classList.remove("error");
+    cEl.textContent = "";
+    metaEl.textContent = "";
+    statusEl.textContent = "已载入示例";
+  }
+
+  sampleEl.addEventListener("change", () => loadSample(Number(sampleEl.value)));
+  loadSample(0);
+
+  let running = false;
+
+  function render(result) {
+    cEl.textContent = result.c_code || "（没有生成 C 代码）";
+
+    if (result.ok) {
+      let text = result.output || "（程序没有输出）";
+      if (result.stderr) text += (text ? "\n" : "") + result.stderr;
+      outEl.textContent = text;
+      outEl.classList.remove("error");
+      metaEl.textContent = result.duration + "s · 退出码 " + result.returncode;
+      return;
+    }
+
+    let text = result.message || "运行失败";
+    if (result.stage === "翻译") {
+      text = "第 " + result.line + " 行：" + result.message;
+    } else if (result.stage === "编译" && result.errors && result.errors.length) {
+      text = result.errors
+        .map((error) => "第 " + error.line + " 行：" + error.message)
+        .join("\n");
+    }
+    outEl.textContent = text;
+    outEl.classList.add("error");
+    metaEl.textContent = (result.stage || "运行") + "失败";
+  }
+
+  async function run() {
+    if (running) return;
+    running = true;
+    runBtn.disabled = true;
+    statusEl.textContent = "运行中…";
+
+    try {
+      const response = await fetch("/api/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: codeEl.value, input: stdinEl.value }),
+      });
+      const result = await response.json();
+      render(result);
+      statusEl.textContent = result.ok ? "完成" : "有错误";
+    } catch (error) {
+      outEl.textContent = "连不上本地服务：" + error;
+      outEl.classList.add("error");
+      metaEl.textContent = "";
+      statusEl.textContent = "连接失败";
+    } finally {
+      running = false;
+      runBtn.disabled = false;
+    }
+  }
+
+  runBtn.addEventListener("click", run);
+
+  $("#clear").addEventListener("click", () => {
+    codeEl.value = "";
+    outEl.textContent = "";
+    outEl.classList.remove("error");
+    cEl.textContent = "";
+    metaEl.textContent = "";
+    statusEl.textContent = "就绪";
+    codeEl.focus();
+  });
+
+  $("#quit").addEventListener("click", async () => {
+    try { await fetch("/api/quit", { method: "POST" }); } catch (error) {}
+    document.body.innerHTML =
+      '<div class="bye"><span class="mark">C</span>' +
+      "<h2>中文 C 已退出</h2><p>可以关闭这个页面了。</p></div>";
+  });
+
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((item) => item.classList.remove("active"));
+      tab.classList.add("active");
+      const showOutput = tab.dataset.tab === "out";
+      outEl.classList.toggle("hidden", !showOutput);
+      cEl.classList.toggle("hidden", showOutput);
+    });
+  });
+
+  codeEl.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const start = codeEl.selectionStart;
+      const end = codeEl.selectionEnd;
+      codeEl.setRangeText("    ", start, end, "end");
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      run();
+    }
+  });
+</script>
+</body>
+</html>

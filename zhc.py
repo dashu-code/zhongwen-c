@@ -1,0 +1,890 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""中文 C（zhc）0.1 —— 词法翻译器
+
+把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
+中英可以混写，翻译结果直接交给 gcc / clang。
+
+用法：
+    python zhc.py 程序.zhc              # 打印标准 C
+    python zhc.py 程序.zhc -o 程序.c    # 写到文件
+    python zhc.py 程序.zhc --运行       # 翻译 + 编译 + 运行
+    python zhc.py 程序.zhc --竞赛       # 检查能不能带到竞赛环境
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+VERSION = "0.1.0"
+
+# ---------------------------------------------------------------------------
+# 词表
+# ---------------------------------------------------------------------------
+
+KEYWORDS: dict[str, str] = {
+    # 基本类型
+    "整数": "int",
+    "字符": "char",
+    "单精度": "float",
+    "双精度": "double",
+    "空": "void",
+    "短整数": "short",
+    "长整数": "long",
+    "有符号": "signed",
+    "无符号": "unsigned",
+    "无符号整数": "unsigned int",
+    "无符号字符": "unsigned char",
+    "无符号短整数": "unsigned short",
+    "无符号长整数": "unsigned long",
+    # 声明与复合类型
+    "结构体": "struct",
+    "联合体": "union",
+    "枚举": "enum",
+    "类型定义": "typedef",
+    "类型别名": "typedef",
+    "常量": "const",
+    "只读": "const",
+    "静态": "static",
+    "外部": "extern",
+    "寄存器": "register",
+    "易变": "volatile",
+    "求大小": "sizeof",
+    "自动": "auto",
+    # 控制流
+    "如果": "if",
+    "否则如果": "else if",
+    "否则": "else",
+    "当": "while",
+    "只要": "while",
+    "做": "do",
+    "先做": "do",
+    "对于": "for",
+    "循环": "for",
+    "返回": "return",
+    "跳出": "break",
+    "继续": "continue",
+    "选择": "switch",
+    "情况": "case",
+    "默认": "default",
+    "跳转": "goto",
+    # 程序入口
+    "主函数": "main",
+    # 常用库（保留字）
+    "输出": "printf",
+    "输出行": "puts",
+    "输入": "scanf",
+    "打印": "printf",
+    "读入": "scanf",
+    "打印行": "puts",
+    "申请内存": "malloc",
+    "申请清零内存": "calloc",
+    "调整内存": "realloc",
+    "释放内存": "free",
+    "字符串长度": "strlen",
+    "复制字符串": "strcpy",
+    "比较字符串": "strcmp",
+    "连接字符串": "strcat",
+    "开方": "sqrt",
+    "乘方": "pow",
+    "随机数": "rand",
+    "设置随机种子": "srand",
+    "时间": "time",
+    "空指针": "NULL",
+    "打开文件": "fopen",
+    "关闭文件": "fclose",
+}
+
+# 同一关键字的不同中文写法
+ALIASES: dict[str, str] = {
+    "小数": "单精度",
+    "双精度小数": "双精度",
+    "结构": "结构体",
+    "联合": "联合体",
+    "求字节数": "求大小",
+}
+for _alias, _canonical in ALIASES.items():
+    KEYWORDS[_alias] = KEYWORDS[_canonical]
+
+HEADERS: dict[str, str] = {
+    "输入输出": "stdio.h",
+    "标准库": "stdlib.h",
+    "字符串": "string.h",
+    "数学": "math.h",
+    "时间": "time.h",
+    "布尔": "stdbool.h",
+    "标准整数": "stdint.h",
+}
+# 头文件名允许写全：输入输出文件 / 输入输出。文件 / 输入输出。头文件
+for _base, _target in list(HEADERS.items()):
+    for _suffix in ("文件", "头文件", "。文件", "。头文件"):
+        HEADERS.setdefault(_base + _suffix, _target)
+
+DIRECTIVES: dict[str, str] = {
+    "包含": "include",
+    "定义": "define",
+    "取消定义": "undef",
+    "如果定义": "ifdef",
+    "如果未定义": "ifndef",
+    "结束如果": "endif",
+    "否则": "else",
+    "否则如果": "elif",
+    "编译指示": "pragma",
+    "错误": "error",
+    "行": "line",
+}
+
+ENGLISH_DIRECTIVES = {
+    "include", "define", "undef", "ifdef", "ifndef", "endif",
+    "else", "elif", "pragma", "error", "line",
+}
+
+# 全角兼容：代码区里的全角符号自动换成英文，引号和注释里的内容原样保留
+FULLWIDTH_MAP: dict[str, str] = {
+    chr(code): chr(code - 0xFEE0) for code in range(0xFF01, 0xFF5F)
+}
+FULLWIDTH_MAP.update({
+    "。": ";", "、": ",", "“": '"', "”": '"', "‘": "'", "’": "'",
+    "【": "[", "】": "]", "《": "<", "》": ">", "〈": "<", "〉": ">",
+    "〔": "[", "〕": "]", "·": ".", "　": " ",
+})
+
+# 头文件的四种开括号，都能包住带“。”的名字
+HEADER_OPENERS = {"<": ">", "《": "》", "＜": "＞", "〈": "〉"}
+
+# 只有类型关键字粘连时才提示；循环次数、返回值这类正常变量名不该被拦
+TYPE_KEYWORDS = {
+    "整数", "字符", "单精度", "双精度", "空", "短整数", "长整数",
+    "有符号", "无符号", "无符号整数", "无符号字符", "无符号短整数",
+    "无符号长整数", "结构体", "联合体", "枚举", "类型定义", "类型别名",
+    "常量", "静态", "外部", "寄存器", "易变", "自动",
+    "小数", "结构", "联合",
+}
+# 引号按家族收口：开引号决定闭引号，避免 "他说“你好”" 被中间的 ” 提前截断
+QUOTE_PAIRS: dict[str, tuple[str, str, tuple[str, str] | None]] = {
+    '"': ('"', '"', None),
+    "“": ("”", '"', ("“", "”")),
+    "＂": ("＂", '"', None),
+    "「": ("」", '"', ("「", "」")),
+    "『": ("』", '"', ("『", "』")),
+    "'": ("'", "'", None),
+    "‘": ("’", "'", None),
+    "＇": ("＇", "'", None),
+}
+
+# 最长优先：用于提示"关键字和名字粘在一起"
+_PREFIXES = sorted(KEYWORDS, key=len, reverse=True)
+
+
+class 中文C错误(Exception):
+    """带行列位置的翻译错误。"""
+
+    def __init__(self, message: str, source: str = "", position: int = 0):
+        self.message = message
+        self.line, self.column = _locate(source, position)
+        super().__init__(message)
+
+
+def _locate(source: str, position: int) -> tuple[int, int]:
+    line = source.count("\n", 0, position) + 1
+    previous_newline = source.rfind("\n", 0, position)
+    return line, position - previous_newline
+
+
+def read_source(path: str) -> str:
+    """读源码：优先 UTF-8（含 BOM），失败再试 GBK——机房里的记事本常存成 ANSI。"""
+    with open(path, "rb") as handle:
+        raw = handle.read()
+    for encoding in ("utf-8-sig", "gbk"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def decode_output(data: bytes) -> str:
+    """程序输出优先按 UTF-8 解，失败再按 GBK——Windows 控制台常是 GBK。"""
+    for encoding in ("utf-8", "gbk"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+def normalize_newlines(text: str) -> str:
+    """把 Windows 程序输出的 CRLF 归一成 LF，避免打印时再转义一次。"""
+    return text.replace("\r\n", "\n")
+
+
+def _is_ident_start(ch: str) -> bool:
+    return ch == "_" or ch.isalpha()
+
+
+def _is_ident_char(ch: str) -> bool:
+    return ch == "_" or ch.isalnum()
+
+
+def _keyword_prefix(word: str) -> str | None:
+    for keyword in _PREFIXES:
+        if len(word) > len(keyword) and word.startswith(keyword):
+            return keyword
+    return None
+
+
+def _scan_quoted(source: str, start: int, quote: str) -> int:
+    """返回字面量结束后的位置；字符串和字符原样保留，不翻译。"""
+    i = start + 1
+    limit = len(source)
+    while i < limit:
+        ch = source[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == quote:
+            return i + 1
+        if ch == "\n":
+            break
+        i += 1
+    what = "字符串" if quote == '"' else "字符"
+    raise 中文C错误(f"{what}没有结束，检查一下引号是否成对", source, start)
+
+
+def _scan_string(
+    source: str,
+    start: int,
+    closer: str,
+    nested: tuple[str, str] | None = None,
+) -> tuple[int, str]:
+    """按引号家族收口；nested 用于同族嵌套引号。"""
+    depth = 0
+    i = start + 1
+    limit = len(source)
+    while i < limit:
+        ch = source[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if nested is not None and ch == nested[0]:
+            depth += 1
+            i += 1
+            continue
+        if ch == closer:
+            if depth == 0:
+                return i + 1, source[start + 1:i]
+            depth -= 1
+            i += 1
+            continue
+        if ch == "\n":
+            break
+        i += 1
+    raise 中文C错误("引号没有结束，检查一下是否成对", source, start)
+
+
+def _fix_format_symbols(text: str) -> str:
+    """字符串里的全角百分号和反斜杠按格式符处理，其余全角字符原样保留。"""
+    return text.replace("％", "%").replace("＼", "\\")
+
+
+def _at_line_start(source: str, position: int) -> bool:
+    start = source.rfind("\n", 0, position) + 1
+    return source[start:position].strip(" \t\u3000") == ""
+
+
+def normalize_fullwidth(source: str) -> str:
+    """代码区里的全角符号换成英文；字符串、注释和头文件名里的内容原样保留。"""
+    out: list[str] = []
+    i, limit = 0, len(source)
+    in_include = False
+    in_header = False
+    header_close = ""
+
+    while i < limit:
+        ch = source[i]
+
+        if ch == "\n":
+            out.append(ch)
+            i += 1
+            in_include = False
+            in_header = False
+            continue
+
+        if in_header:
+            if ch == header_close:
+                out.append(">")
+                in_header = False
+                in_include = False
+            else:
+                out.append(ch)
+            i += 1
+            continue
+
+        if ch in "#＃" and _at_line_start(source, i):
+            if re.match(r"[#＃]\s*(包含|include)\b", source[i:i + 24]):
+                in_include = True
+            out.append("#")
+            i += 1
+            continue
+
+        if in_include and ch in HEADER_OPENERS:
+            out.append("<")
+            header_close = HEADER_OPENERS[ch]
+            in_header = True
+            i += 1
+            continue
+
+        if source.startswith("//", i):
+            end = source.find("\n", i)
+            end = limit if end < 0 else end
+            out.append(source[i:end])
+            i = end
+            continue
+
+        if source.startswith("/*", i):
+            end = source.find("*/", i + 2)
+            if end < 0:
+                raise 中文C错误("注释没有结束，少了一个 */", source, i)
+            end += 2
+            out.append(source[i:end])
+            i = end
+            continue
+
+        if source.startswith("／／", i):
+            end = source.find("\n", i)
+            end = limit if end < 0 else end
+            out.append("//" + source[i + 2:end])
+            i = end
+            continue
+
+        if source.startswith("／＊", i):
+            end = source.find("＊／", i + 2)
+            if end < 0:
+                raise 中文C错误("注释没有结束，少了一个 ＊／", source, i)
+            out.append("/*" + source[i + 2:end] + "*/")
+            i = end + 2
+            continue
+
+        if ch in QUOTE_PAIRS:
+            closer, delimiter, nested = QUOTE_PAIRS[ch]
+            end, content = _scan_string(source, i, closer, nested)
+            out.append(delimiter + _fix_format_symbols(content) + delimiter)
+            i = end
+            continue
+
+        mapped = FULLWIDTH_MAP.get(ch)
+        if mapped is not None:
+            out.append(mapped)
+            i += 1
+            continue
+
+        out.append(ch)
+        i += 1
+
+    return "".join(out)
+
+
+def _translate_directive(source: str, start: int) -> tuple[str, int]:
+    """翻译 '#' 后面的指令名（#包含 → #include），并处理头文件名。"""
+    limit = len(source)
+    i = start + 1
+    while i < limit and source[i] in " \t":
+        i += 1
+
+    name_start = i
+    while i < limit and _is_ident_char(source[i]):
+        i += 1
+    name = source[name_start:i]
+    if not name:
+        return source[start:i], i
+
+    english = DIRECTIVES.get(name)
+    if english is None and name in ENGLISH_DIRECTIVES:
+        english = name
+    if english is None:
+        available = "、".join("#" + key for key in DIRECTIVES)
+        raise 中文C错误(
+            f"不认识的预处理指令「#{name}」。可用的有：{available}",
+            source,
+            start,
+        )
+
+    text = "#" + source[start + 1:name_start] + english
+
+    if english == "include":
+        j = i
+        while j < limit and source[j] in " \t":
+            j += 1
+        if j < limit and source[j] in '<"':
+            closing = ">" if source[j] == "<" else '"'
+            end = source.find(closing, j + 1)
+            if end < 0:
+                raise 中文C错误("头文件名没有结束，少了一个 > 或 \\\"", source, j)
+            header = source[j + 1:end]
+            header = HEADERS.get(header, header)
+            text += source[i:j] + source[j] + header + closing
+            i = end + 1
+
+    return text, i
+
+
+def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str:
+    """把中文 C 源码翻译成标准 C 源码。"""
+    source = normalize_fullwidth(source)
+    out: list[str] = []
+    i, limit = 0, len(source)
+    line_start = True
+
+    while i < limit:
+        ch = source[i]
+
+        if ch == "\n":
+            out.append(ch)
+            i += 1
+            line_start = True
+            continue
+
+        if ch in " \t\r\f\v" or ch == "\u3000":
+            out.append(" " if ch == "\u3000" else ch)
+            i += 1
+            continue
+
+        if source.startswith("//", i):
+            end = source.find("\n", i)
+            end = limit if end < 0 else end
+            out.append(source[i:end])
+            i = end
+            line_start = False
+            continue
+
+        if source.startswith("/*", i):
+            end = source.find("*/", i + 2)
+            if end < 0:
+                raise 中文C错误("注释没有结束，少了一个 */", source, i)
+            end += 2
+            out.append(source[i:end])
+            i = end
+            line_start = False
+            continue
+
+        if ch in "\"'":
+            end = _scan_quoted(source, i, ch)
+            out.append(source[i:end])
+            i = end
+            line_start = False
+            continue
+
+        if ch == "#" and line_start:
+            text, i = _translate_directive(source, i)
+            out.append(text)
+            line_start = False
+            continue
+
+        if _is_ident_start(ch):
+            end = i + 1
+            while end < limit and _is_ident_char(source[end]):
+                end += 1
+            word = source[i:end]
+
+            if word in KEYWORDS:
+                out.append(KEYWORDS[word])
+            else:
+                prefix = _keyword_prefix(word)
+                rest = word[len(prefix):] if prefix else ""
+                if prefix in TYPE_KEYWORDS and rest.isascii():
+                    raise 中文C错误(
+                        f"「{word}」以类型关键字「{prefix}」开头，"
+                        f"看起来是忘了加空格：{prefix} {rest}",
+                        source,
+                        i,
+                    )
+                if collect_non_ascii is not None and not word.isascii():
+                    collect_non_ascii.append(word)
+                out.append(word)
+
+            i = end
+            line_start = False
+            continue
+
+        out.append(ch)
+        i += 1
+        line_start = False
+
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------------
+# 编译与运行
+# ---------------------------------------------------------------------------
+
+DIAGNOSTIC_RULES: list[tuple[str, str]] = [
+    (r"expected .*';'.* before", "这里少了一个分号「;」（也可能是逗号）"),
+    (r"expected ';' at end", "这一行声明少了一个分号「;」"),
+    (r"expected ';' before", "这里少了一个分号「;」"),
+    (r"expected '\)' before", "这里少了一个右括号「)」"),
+    (r"expected '\(' before", "这里少了一个左括号「(」"),
+    (r"expected declaration or statement at end of input",
+     "文件末尾可能少了一个右花括号「}」"),
+    (r"'([^']+)' undeclared", "「\\1」没有定义：是不是拼错了，或者忘了先声明？"),
+    (r"implicit declaration of function '([^']+)'",
+     "函数「\\1」没有声明：是不是忘了 #包含 对应的头文件？"),
+    (r"format '([^']+)' expects argument of type '([^']+)'",
+     "格式符「\\1」要求的是 \\2 类型的参数"),
+    (r"unused variable '([^']+)'", "变量「\\1」定义了但一直没用过"),
+    (r"control reaches end of non-void function",
+     "这个函数要返回值，但有一条路径可能没有「返回」"),
+    (r"too few arguments to function", "函数调用时给的参数比定义的少"),
+    (r"too many arguments to function", "函数调用时给的参数比定义的多"),
+    (r"redefinition of '([^']+)'", "「\\1」被重复定义了"),
+    (r"stray '\\' in program", "多了一个反斜杠「\\」"),
+    (r"lvalue required", "赋值号左边必须是一个能存东西的变量"),
+    (r"expected expression before", "这里缺一个值或表达式"),
+    (r"invalid operands to binary", "这两个东西不能这样运算（类型不匹配）"),
+    (r"expected identifier", "这里应该是一个名字"),
+    (r"conflicting types for '([^']+)'", "函数「\\1」前后的声明类型不一致"),
+    (r"return with no value", "这个函数不需要返回值，但「返回」后面写了东西"),
+    (r"return with a value", "这个函数要返回值，但「返回」后面没写东西"),
+    (r"assignment makes integer from pointer", "把指针当成整数赋值了"),
+    (r"unterminated comment", "注释没有结束"),
+]
+
+_DIAG_LINE = re.compile(
+    r":(\d+):(?:(\d+):)?\s*(fatal error|error|warning|note):\s*(.*)$"
+)
+
+
+def _find_compiler() -> str:
+    for name in ("gcc", "cc", "clang"):
+        path = shutil.which(name)
+        if path:
+            return path
+    raise 中文C错误("没找到 C 编译器（gcc / cc / clang）。请先装一个，或者只用默认模式看翻译结果。")
+
+
+def _hidden_window() -> dict:
+    """Windows 上别让 gcc / 程序弹出黑框。"""
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW}
+    return {}
+
+
+def _translate_message(message: str) -> str | None:
+    for pattern, chinese in DIAGNOSTIC_RULES:
+        match = re.search(pattern, message)
+        if not match:
+            continue
+        text = chinese
+        for index, group in enumerate(match.groups(), 1):
+            text = text.replace(f"\\{index}", group)
+        return text
+    return None
+
+
+def _print_diagnostics(stderr: str, verbose: bool, source_text: str = "") -> None:
+    source_lines = source_text.splitlines()
+    errors = 0
+    for raw_line in stderr.splitlines():
+        match = _DIAG_LINE.search(raw_line)
+        if not match:
+            continue
+        line_number, _column, kind, message = match.groups()
+        if "error" not in kind:
+            continue
+        errors += 1
+        chinese = _translate_message(message)
+        print(f"第 {line_number} 行：{chinese or message}", file=sys.stderr)
+
+        try:
+            index = int(line_number)
+        except ValueError:
+            index = 0
+        if 0 < index <= len(source_lines):
+            if "分号" in (chinese or "") and index > 1:
+                previous_line = source_lines[index - 2].strip()
+                if previous_line:
+                    print(f"    上一行 > {previous_line}", file=sys.stderr)
+                    print("    （缺的分号通常在上一行末尾）", file=sys.stderr)
+            code_line = source_lines[index - 1].strip()
+            if code_line:
+                print(f"    > {code_line}", file=sys.stderr)
+
+        if verbose:
+            print(f"    （编译器原文：{message}）", file=sys.stderr)
+
+    if errors:
+        print(f"编译失败，共 {errors} 个错误。", file=sys.stderr)
+    else:
+        print("编译失败（没有识别出具体错误行）。", file=sys.stderr)
+
+
+def compile_and_run(
+    c_source: str,
+    *,
+    verbose: bool = False,
+    stdin_text: str | None = None,
+    original_source: str = "",
+) -> int:
+    compiler = _find_compiler()
+    workdir = tempfile.mkdtemp(prefix="zhc-")
+    source_path = os.path.join(workdir, "prog.c")
+    exe_path = os.path.join(workdir, "prog.exe" if os.name == "nt" else "prog")
+
+    with open(source_path, "w", encoding="utf-8") as handle:
+        handle.write(c_source)
+
+    compile_cmd = [
+        compiler, "-std=c11", "-Wall", "-Wextra",
+        "-fdiagnostics-color=never",
+        "-finput-charset=UTF-8", "-fexec-charset=UTF-8",
+        source_path, "-o", exe_path, "-lm",
+    ]
+    compiled = subprocess.run(
+        compile_cmd, capture_output=True, text=True,
+        encoding="utf-8", errors="replace",
+        **_hidden_window(),
+    )
+    if compiled.returncode != 0:
+        _print_diagnostics(compiled.stderr, verbose, original_source)
+        if verbose:
+            print(f"（中间文件保留在 {workdir}）", file=sys.stderr)
+        else:
+            shutil.rmtree(workdir, ignore_errors=True)
+        return compiled.returncode
+
+    try:
+        # 读键盘的程序在交互终端里不设超时；否则 10 秒兜底，防止死循环
+        needs_input = "scanf" in c_source
+        interactive = sys.stdin.isatty()
+        use_timeout = stdin_text is not None or not needs_input or not interactive
+        run = subprocess.run(
+            [exe_path],
+            input=None if stdin_text is None else stdin_text.encode("utf-8"),
+            capture_output=True,
+            timeout=10 if use_timeout else None,
+            **_hidden_window(),
+        )
+    except subprocess.TimeoutExpired:
+        if needs_input and stdin_text is None:
+            print("程序运行超过 10 秒：可能是在等键盘输入，可以用 --输入 提供。", file=sys.stderr)
+        else:
+            print("程序运行超过 10 秒，已经停止（是死循环吗？）", file=sys.stderr)
+        shutil.rmtree(workdir, ignore_errors=True)
+        return -1
+
+    output = normalize_newlines(decode_output(run.stdout))
+    error_output = normalize_newlines(decode_output(run.stderr))
+    if output:
+        print(output, end="")
+    if error_output:
+        print(error_output, file=sys.stderr, end="")
+
+    shutil.rmtree(workdir, ignore_errors=True)
+    return run.returncode
+
+
+def parse_diagnostics(stderr: str) -> list[dict]:
+    """把 gcc 的报错行解析成结构化列表，供界面或测试使用。"""
+    items: list[dict] = []
+    for raw_line in stderr.splitlines():
+        match = _DIAG_LINE.search(raw_line)
+        if not match:
+            continue
+        line_number, column, kind, message = match.groups()
+        if "error" not in kind:
+            continue
+        chinese = _translate_message(message)
+        items.append(
+            {
+                "line": int(line_number),
+                "column": int(column) if column else 0,
+                "message": chinese or message,
+                "raw": message,
+            }
+        )
+    return items
+
+
+def run_source(source: str, stdin_text: str | None = None) -> dict:
+    """给界面用的结构化运行接口：翻译 → 编译 → 运行，全程不打印。"""
+    started = time.perf_counter()
+    result: dict = {
+        "ok": False,
+        "stage": "",
+        "line": 0,
+        "message": "",
+        "errors": [],
+        "output": "",
+        "stderr": "",
+        "returncode": None,
+        "c_code": "",
+        "duration": 0.0,
+    }
+
+    try:
+        c_code = translate(source)
+    except 中文C错误 as error:
+        result.update(
+            stage="翻译",
+            line=error.line,
+            message=error.message,
+            duration=round(time.perf_counter() - started, 2),
+        )
+        return result
+
+    result["c_code"] = c_code
+
+    try:
+        compiler = _find_compiler()
+    except 中文C错误 as error:
+        result.update(
+            stage="编译",
+            message=error.message,
+            duration=round(time.perf_counter() - started, 2),
+        )
+        return result
+
+    workdir = tempfile.mkdtemp(prefix="zhc-app-")
+    source_path = os.path.join(workdir, "prog.c")
+    exe_path = os.path.join(workdir, "prog.exe" if os.name == "nt" else "prog")
+    with open(source_path, "w", encoding="utf-8") as handle:
+        handle.write(c_code)
+
+    try:
+        compiled = subprocess.run(
+            [
+                compiler, "-std=c11", "-Wall", "-Wextra",
+                "-fdiagnostics-color=never",
+                "-finput-charset=UTF-8", "-fexec-charset=UTF-8",
+                source_path, "-o", exe_path, "-lm",
+            ],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            **_hidden_window(),
+        )
+        if compiled.returncode != 0:
+            errors = parse_diagnostics(compiled.stderr)
+            if errors:
+                message = errors[0]["message"]
+            elif "undefined reference to" in compiled.stderr:
+                message = "链接失败：有函数没有实现，或者漏了「整数 主函数()」。检查一下名字拼写。"
+            elif "ld returned" in compiled.stderr:
+                message = "链接失败：最后一步没通过，检查是不是漏了「整数 主函数()」。"
+            else:
+                # 链接错误常常没有行号，把编译器最后一句原文兜出来
+                tail = [line.strip() for line in compiled.stderr.splitlines() if line.strip()]
+                message = tail[-1] if tail else "编译失败（编译器没有给出具体信息）"
+            result.update(
+                stage="编译",
+                errors=errors,
+                message=message,
+                duration=round(time.perf_counter() - started, 2),
+            )
+            return result
+
+        try:
+            run = subprocess.run(
+                [exe_path],
+                input=(stdin_text or "").encode("utf-8"),
+                capture_output=True,
+                timeout=10,
+                **_hidden_window(),
+            )
+        except subprocess.TimeoutExpired:
+            result.update(
+                stage="运行",
+                message="程序运行超过 10 秒：可能是死循环，或一直在等输入。",
+                duration=round(time.perf_counter() - started, 2),
+            )
+            return result
+
+        result.update(
+            ok=True,
+            stage="完成",
+            output=normalize_newlines(decode_output(run.stdout)),
+            stderr=normalize_newlines(decode_output(run.stderr)),
+            returncode=run.returncode,
+            duration=round(time.perf_counter() - started, 2),
+        )
+        return result
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# 命令行
+# ---------------------------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="zhc", description="中文 C 原型翻译器（中文关键字 → 标准 C）"
+    )
+    parser.add_argument("源文件", help="要翻译的 .zhc 或 .c 文件")
+    parser.add_argument("-o", "--输出", help="把翻译结果写到这个文件")
+    parser.add_argument("--运行", action="store_true", help="翻译后编译并运行")
+    parser.add_argument("--输入", default=None,
+                        help="运行前把这些文字喂给程序；用 \\n 表示换行")
+    parser.add_argument("--竞赛", action="store_true",
+                        help="检查能否导出到竞赛环境（ASCII 标识符）")
+    parser.add_argument("--详细", action="store_true", help="保留编译器的英文原文")
+    parser.add_argument("--版本", action="version", version=f"zhc {VERSION}")
+    args = parser.parse_args(argv)
+
+    try:
+        source = read_source(args.源文件)
+    except OSError as error:
+        print(f"打不开文件：{error}", file=sys.stderr)
+        return 2
+
+    non_ascii: list[str] = []
+    try:
+        c_code = translate(source, collect_non_ascii=non_ascii)
+    except 中文C错误 as error:
+        print(f"{args.源文件}:{error.line}:{error.column}: {error.message}",
+              file=sys.stderr)
+        if args.详细 and error.line:
+            lines = source.splitlines()
+            if 0 < error.line <= len(lines):
+                print(f"    {lines[error.line - 1]}", file=sys.stderr)
+        return 2
+
+    if args.竞赛 and non_ascii:
+        unique = list(dict.fromkeys(non_ascii))
+        print("竞赛模式提醒：", file=sys.stderr)
+        print("  下面这些名字不是 ASCII，评测机不一定接受，导出前请改成拼音或英文：",
+              file=sys.stderr)
+        print("  " + "、".join(unique), file=sys.stderr)
+
+    if args.输出:
+        with open(args.输出, "w", encoding="utf-8") as handle:
+            handle.write(c_code)
+        print(f"已写出 {args.输出}", file=sys.stderr)
+    elif not args.运行:
+        sys.stdout.write(c_code)
+
+    if args.运行:
+        stdin_text = None
+        if args.输入 is not None:
+            stdin_text = args.输入.replace("\\n", "\n")
+        try:
+            return compile_and_run(
+                c_code,
+                verbose=args.详细,
+                stdin_text=stdin_text,
+                original_source=source,
+            )
+        except 中文C错误 as error:
+            print(f"运行失败：{error.message}", file=sys.stderr)
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+    raise SystemExit(main())

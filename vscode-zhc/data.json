@@ -1,0 +1,424 @@
+{
+  "items": [
+    {
+      "label": "单精度",
+      "c": "float",
+      "kind": "type",
+      "doc": "单精度 = float，用来装小数。"
+    },
+    {
+      "label": "双精度",
+      "c": "double",
+      "kind": "type",
+      "doc": "双精度 = double，更精确的小数。"
+    },
+    {
+      "label": "外部",
+      "c": "extern",
+      "kind": "type",
+      "doc": "对应 C 的 `extern`。"
+    },
+    {
+      "label": "字符",
+      "c": "char",
+      "kind": "type",
+      "doc": "字符 = char，装一个字符。"
+    },
+    {
+      "label": "寄存器",
+      "c": "register",
+      "kind": "type",
+      "doc": "对应 C 的 `register`。"
+    },
+    {
+      "label": "小数",
+      "c": "float",
+      "kind": "type",
+      "doc": "同义名「单精度」= float。"
+    },
+    {
+      "label": "常量",
+      "c": "const",
+      "kind": "type",
+      "doc": "兼容名；教材用「只读」= const。"
+    },
+    {
+      "label": "整数",
+      "c": "int",
+      "kind": "type",
+      "doc": "整数 = int，只能装整数。"
+    },
+    {
+      "label": "无符号",
+      "c": "unsigned",
+      "kind": "type",
+      "doc": "对应 C 的 `unsigned`。"
+    },
+    {
+      "label": "无符号字符",
+      "c": "unsigned char",
+      "kind": "type",
+      "doc": "对应 C 的 `unsigned char`。"
+    },
+    {
+      "label": "无符号整数",
+      "c": "unsigned int",
+      "kind": "type",
+      "doc": "对应 C 的 `unsigned int`。"
+    },
+    {
+      "label": "无符号短整数",
+      "c": "unsigned short",
+      "kind": "type",
+      "doc": "对应 C 的 `unsigned short`。"
+    },
+    {
+      "label": "无符号长整数",
+      "c": "unsigned long",
+      "kind": "type",
+      "doc": "对应 C 的 `unsigned long`。"
+    },
+    {
+      "label": "易变",
+      "c": "volatile",
+      "kind": "type",
+      "doc": "对应 C 的 `volatile`。"
+    },
+    {
+      "label": "有符号",
+      "c": "signed",
+      "kind": "type",
+      "doc": "对应 C 的 `signed`。"
+    },
+    {
+      "label": "枚举",
+      "c": "enum",
+      "kind": "type",
+      "doc": "对应 C 的 `enum`。"
+    },
+    {
+      "label": "短整数",
+      "c": "short",
+      "kind": "type",
+      "doc": "对应 C 的 `short`。"
+    },
+    {
+      "label": "空",
+      "c": "void",
+      "kind": "type",
+      "doc": "空 = void，表示没有值。"
+    },
+    {
+      "label": "类型别名",
+      "c": "typedef",
+      "kind": "type",
+      "doc": "类型别名 = typedef，给类型起一个新名字。"
+    },
+    {
+      "label": "类型定义",
+      "c": "typedef",
+      "kind": "type",
+      "doc": "兼容名；教材用「类型别名」= typedef。"
+    },
+    {
+      "label": "结构",
+      "c": "struct",
+      "kind": "type",
+      "doc": "同义名「结构体」= struct。"
+    },
+    {
+      "label": "结构体",
+      "c": "struct",
+      "kind": "type",
+      "doc": "结构体 = struct，把几个变量打包在一起。"
+    },
+    {
+      "label": "联合",
+      "c": "union",
+      "kind": "type",
+      "doc": "同义名「联合体」= union。"
+    },
+    {
+      "label": "联合体",
+      "c": "union",
+      "kind": "type",
+      "doc": "对应 C 的 `union`。"
+    },
+    {
+      "label": "自动",
+      "c": "auto",
+      "kind": "type",
+      "doc": "对应 C 的 `auto`。"
+    },
+    {
+      "label": "长整数",
+      "c": "long",
+      "kind": "type",
+      "doc": "对应 C 的 `long`。"
+    },
+    {
+      "label": "静态",
+      "c": "static",
+      "kind": "type",
+      "doc": "对应 C 的 `static`。"
+    },
+    {
+      "label": "主函数",
+      "c": "main",
+      "kind": "control",
+      "doc": "主函数 = main，程序入口。"
+    },
+    {
+      "label": "做",
+      "c": "do",
+      "kind": "control",
+      "doc": "兼容名；教材用「先做」= do。"
+    },
+    {
+      "label": "先做",
+      "c": "do",
+      "kind": "control",
+      "doc": "先做 = do，先执行一次再判断。"
+    },
+    {
+      "label": "只要",
+      "c": "while",
+      "kind": "control",
+      "doc": "只要 = while，条件成立就重复。"
+    },
+    {
+      "label": "否则",
+      "c": "else",
+      "kind": "control",
+      "doc": "否则 = else。"
+    },
+    {
+      "label": "否则如果",
+      "c": "else if",
+      "kind": "control",
+      "doc": "否则如果 = else if，接着上一条判断。"
+    },
+    {
+      "label": "如果",
+      "c": "if",
+      "kind": "control",
+      "doc": "如果 = if，条件成立时执行。"
+    },
+    {
+      "label": "对于",
+      "c": "for",
+      "kind": "control",
+      "doc": "兼容名；教材用「循环」= for。"
+    },
+    {
+      "label": "当",
+      "c": "while",
+      "kind": "control",
+      "doc": "兼容名；教材用「只要」= while。"
+    },
+    {
+      "label": "循环",
+      "c": "for",
+      "kind": "control",
+      "doc": "循环 = for，计数循环。"
+    },
+    {
+      "label": "情况",
+      "c": "case",
+      "kind": "control",
+      "doc": "情况 = case。"
+    },
+    {
+      "label": "继续",
+      "c": "continue",
+      "kind": "control",
+      "doc": "继续 = continue，跳过这一轮。"
+    },
+    {
+      "label": "跳出",
+      "c": "break",
+      "kind": "control",
+      "doc": "跳出 = break，提前结束循环。"
+    },
+    {
+      "label": "跳转",
+      "c": "goto",
+      "kind": "control",
+      "doc": "对应 C 的 `goto`。"
+    },
+    {
+      "label": "返回",
+      "c": "return",
+      "kind": "control",
+      "doc": "返回 = return。"
+    },
+    {
+      "label": "选择",
+      "c": "switch",
+      "kind": "control",
+      "doc": "选择 = switch。"
+    },
+    {
+      "label": "默认",
+      "c": "default",
+      "kind": "control",
+      "doc": "默认 = default。"
+    },
+    {
+      "label": "乘方",
+      "c": "pow",
+      "kind": "function",
+      "doc": "乘方 = pow，需要数学头文件。"
+    },
+    {
+      "label": "关闭文件",
+      "c": "fclose",
+      "kind": "function",
+      "doc": "对应 C 的 `fclose`。"
+    },
+    {
+      "label": "双精度小数",
+      "c": "double",
+      "kind": "function",
+      "doc": "同义名「双精度」= double。"
+    },
+    {
+      "label": "只读",
+      "c": "const",
+      "kind": "function",
+      "doc": "只读 = const，值初始化后不能再改。"
+    },
+    {
+      "label": "复制字符串",
+      "c": "strcpy",
+      "kind": "function",
+      "doc": "复制字符串 = strcpy。"
+    },
+    {
+      "label": "字符串长度",
+      "c": "strlen",
+      "kind": "function",
+      "doc": "字符串长度 = strlen。"
+    },
+    {
+      "label": "开方",
+      "c": "sqrt",
+      "kind": "function",
+      "doc": "开方 = sqrt，需要数学头文件。"
+    },
+    {
+      "label": "打印",
+      "c": "printf",
+      "kind": "function",
+      "doc": "兼容名；教材用「输出」= printf。"
+    },
+    {
+      "label": "打印行",
+      "c": "puts",
+      "kind": "function",
+      "doc": "兼容名；教材用「输出行」= puts。"
+    },
+    {
+      "label": "打开文件",
+      "c": "fopen",
+      "kind": "function",
+      "doc": "对应 C 的 `fopen`。"
+    },
+    {
+      "label": "时间",
+      "c": "time",
+      "kind": "function",
+      "doc": "时间 = time；也可以当时间头文件名。"
+    },
+    {
+      "label": "比较字符串",
+      "c": "strcmp",
+      "kind": "function",
+      "doc": "比较字符串 = strcmp。"
+    },
+    {
+      "label": "求大小",
+      "c": "sizeof",
+      "kind": "function",
+      "doc": "求大小 = sizeof。"
+    },
+    {
+      "label": "求字节数",
+      "c": "sizeof",
+      "kind": "function",
+      "doc": "同义名「求大小」= sizeof。"
+    },
+    {
+      "label": "申请内存",
+      "c": "malloc",
+      "kind": "function",
+      "doc": "申请内存 = malloc。"
+    },
+    {
+      "label": "申请清零内存",
+      "c": "calloc",
+      "kind": "function",
+      "doc": "对应 C 的 `calloc`。"
+    },
+    {
+      "label": "设置随机种子",
+      "c": "srand",
+      "kind": "function",
+      "doc": "设置随机种子 = srand。"
+    },
+    {
+      "label": "读入",
+      "c": "scanf",
+      "kind": "function",
+      "doc": "兼容名；教材用「输入」= scanf。"
+    },
+    {
+      "label": "调整内存",
+      "c": "realloc",
+      "kind": "function",
+      "doc": "对应 C 的 `realloc`。"
+    },
+    {
+      "label": "输入",
+      "c": "scanf",
+      "kind": "function",
+      "doc": "输入 = scanf，从键盘读数据；变量前要加 &。"
+    },
+    {
+      "label": "输出",
+      "c": "printf",
+      "kind": "function",
+      "doc": "输出 = printf，把内容写到屏幕。"
+    },
+    {
+      "label": "输出行",
+      "c": "puts",
+      "kind": "function",
+      "doc": "输出行 = puts，输出一行。"
+    },
+    {
+      "label": "连接字符串",
+      "c": "strcat",
+      "kind": "function",
+      "doc": "连接字符串 = strcat。"
+    },
+    {
+      "label": "释放内存",
+      "c": "free",
+      "kind": "function",
+      "doc": "释放内存 = free。"
+    },
+    {
+      "label": "随机数",
+      "c": "rand",
+      "kind": "function",
+      "doc": "随机数 = rand。"
+    },
+    {
+      "label": "空指针",
+      "c": "NULL",
+      "kind": "constant",
+      "doc": "空指针 = NULL。"
+    }
+  ]
+}

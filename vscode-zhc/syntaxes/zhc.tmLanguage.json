@@ -1,0 +1,127 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "中文 C",
+  "scopeName": "source.zhc",
+  "patterns": [
+    { "include": "#preprocessor" },
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#constants" },
+    { "include": "#types" },
+    { "include": "#control" },
+    { "include": "#functions" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "preprocessor": {
+      "patterns": [
+        {
+          "name": "meta.preprocessor.zhc",
+          "match": "^\\s*([#＃])\\s*(如果未定义|取消定义|结束如果|否则如果|编译指示|如果定义|包含|定义|否则|错误|行|include|define|undef|ifdef|ifndef|endif|else|elif|pragma|error|line)\\b"
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.zhc",
+          "match": "(//|／／).*$"
+        },
+        {
+          "name": "comment.block.zhc",
+          "begin": "(/\\*|／＊)",
+          "end": "(\\*/|＊／)"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.zhc",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.zhc", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.single.zhc",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            { "name": "constant.character.escape.zhc", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.double.zhc",
+          "begin": "“",
+          "end": "”"
+        },
+        {
+          "name": "string.quoted.single.zhc",
+          "begin": "‘",
+          "end": "’"
+        },
+        {
+          "name": "string.quoted.double.zhc",
+          "begin": "「",
+          "end": "」"
+        },
+        {
+          "name": "string.quoted.single.zhc",
+          "begin": "『",
+          "end": "』"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.zhc",
+          "match": "\\b空指针\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.zhc",
+          "match": "\\b(无符号短整数|无符号长整数|无符号整数|无符号字符|类型定义|类型别名|短整数|长整数|单精度|双精度|结构体|联合体|有符号|无符号|求字节数|求大小|整数|字符|常量|只读|静态|外部|寄存器|易变|自动|枚举|空)\\b"
+        }
+      ]
+    },
+    "control": {
+      "patterns": [
+        {
+          "name": "keyword.control.zhc",
+          "match": "\\b(否则如果|主函数|如果|否则|只要|先做|循环|对于|返回|跳出|继续|选择|情况|默认|跳转|当|做)\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "support.function.zhc",
+          "match": "\\b(申请清零内存|设置随机种子|字符串长度|复制字符串|比较字符串|连接字符串|申请内存|调整内存|释放内存|打开文件|关闭文件|输出行|打印行|输出|打印|输入|读入|开方|乘方|随机数|时间)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.zhc",
+          "match": "\\b(0[xX][0-9a-fA-F]+|\\d+(\\.\\d+)?([eE][+-]?\\d+)?)\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.zhc",
+          "match": "(\\+\\+|--|->|==|!=|<=|>=|&&|\\|\\||<<|>>|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|\\+|-|\\*|/|%|<|>|!|&|\\||\\^|~|\\?|:|＝|＋|－|＊|／|＜|＞|＆|｜|！|？|％)"
+        }
+      ]
+    }
+  }
+}

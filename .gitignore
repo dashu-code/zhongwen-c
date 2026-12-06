@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+build/
+dist/*
+!dist/*.vsix
+node_modules/
+.vscode/
+
+# 这些是打包时从仓库根目录复制进扩展的，不重复提交
+vscode-zhc/zhc.py
+vscode-zhc/教学/
+vscode-zhc/LICENSE
+vscode-zhc/CHANGELOG.md
