@@ -2,7 +2,7 @@
   "name": "zhc",
   "displayName": "中文 C",
   "description": "在 VS Code 里写中文 C：高亮、补全、悬停、一键运行",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "zhongwen-code",
   "engines": {
     "vscode": "^1.80.0"
@@ -61,7 +61,8 @@
     "commands": [
       {
         "command": "zhc.run",
-        "title": "中文 C: 运行当前文件"
+        "title": "中文 C: 运行当前文件",
+        "icon": "media/run.png"
       },
       {
         "command": "zhc.newFile",
@@ -77,8 +78,7 @@
         {
           "command": "zhc.run",
           "when": "editorLangId == zhc",
-          "group": "navigation@1",
-          "icon": "media/run.png"
+          "group": "navigation@1"
         }
       ]
     },
