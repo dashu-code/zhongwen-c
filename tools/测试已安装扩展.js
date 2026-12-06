@@ -59,7 +59,10 @@ const mockVscode = {
       commands[name] = handler;
       return {};
     },
-    executeCommand: () => Promise.resolve(),
+    executeCommand: (name) => {
+      captured.executeCommand = name;
+      return Promise.resolve();
+    },
   },
   workspace: {
     workspaceFolders: [{ uri: { fsPath: workspace } }],
@@ -115,6 +118,11 @@ extension.activate({
   }
   if (!fs.existsSync(captured.zhcPath)) {
     throw new Error("解析到的 zhc.py 不存在");
+  }
+  await commands["zhc.course"]();
+  console.log("课程命令:", captured.executeCommand || "无");
+  if (captured.executeCommand !== "markdown.showPreview") {
+    throw new Error("课程命令没有打开 Markdown 预览");
   }
   console.log("已安装扩展的解析逻辑通过");
 })().catch((error) => {
