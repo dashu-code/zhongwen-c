@@ -59,6 +59,7 @@ const mockVscode = {
       { uri: { fsPath: projectRoot } },
     ],
     getConfiguration: () => ({ get: (key, fallback) => fallback }),
+    applyEdit: () => Promise.resolve(true),
     openTextDocument: () => Promise.resolve({}),
   },
   window: {

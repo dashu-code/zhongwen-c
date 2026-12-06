@@ -233,7 +233,7 @@ function activeEditor() {
 }
 
 function needsInput(source) {
-  return /(输入|读入)\s*\(|scanf\s*\(/.test(source);
+  return /(输入|读入)\s*[（(]|scanf\s*[（(]/.test(source);
 }
 
 const TO_ASCII = {
@@ -425,6 +425,183 @@ function onTypeFormatting(document, position) {
   ];
 }
 
+function toAscii(text) {
+  const out = [];
+  let i = 0;
+  let quote = null;
+  let depth = 0;
+  let lineComment = false;
+  let blockComment = false;
+
+  while (i < text.length) {
+    const ch = text[i];
+
+    if (lineComment) {
+      out.push(ch);
+      if (ch === "\n") {
+        lineComment = false;
+      }
+      i += 1;
+      continue;
+    }
+    if (blockComment) {
+      if (text.startsWith("＊／", i) || text.startsWith("*/", i)) {
+        out.push("*/");
+        blockComment = false;
+        i += 2;
+      } else {
+        out.push(ch);
+        i += 1;
+      }
+      continue;
+    }
+    if (quote) {
+      if (ch === "\\" && i + 1 < text.length) {
+        out.push(ch, text[i + 1]);
+        i += 2;
+        continue;
+      }
+      if (quote === "”") {
+        if (ch === "“") {
+          depth += 1;
+          out.push(ch);
+          i += 1;
+          continue;
+        }
+        if (ch === "”") {
+          if (depth > 0) {
+            depth -= 1;
+            out.push(ch);
+          } else {
+            out.push('"');
+            quote = null;
+          }
+          i += 1;
+          continue;
+        }
+        if (ch === '"') {
+          out.push('"');
+          quote = null;
+          i += 1;
+          continue;
+        }
+      } else if (quote === "’") {
+        if (ch === "’" || ch === "'") {
+          out.push("'");
+          quote = null;
+          i += 1;
+          continue;
+        }
+      } else if (quote === "」" || quote === "』") {
+        if (ch === quote) {
+          out.push(quote === "」" ? '"' : "'");
+          quote = null;
+          i += 1;
+          continue;
+        }
+      } else if (ch === quote) {
+        out.push(quote);
+        quote = null;
+        i += 1;
+        continue;
+      }
+      out.push(ch);
+      i += 1;
+      continue;
+    }
+
+    if (text.startsWith("／／", i) || text.startsWith("//", i)) {
+      out.push("//");
+      lineComment = true;
+      i += 2;
+      continue;
+    }
+    if (text.startsWith("／＊", i) || text.startsWith("/*", i)) {
+      out.push("/*");
+      blockComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === "“") {
+      out.push('"');
+      quote = "”";
+      depth = 0;
+      i += 1;
+      continue;
+    }
+    if (ch === "”" || ch === '"') {
+      out.push('"');
+      quote = '"';
+      i += 1;
+      continue;
+    }
+    if (ch === "‘") {
+      out.push("'");
+      quote = "’";
+      i += 1;
+      continue;
+    }
+    if (ch === "’" || ch === "'") {
+      out.push("'");
+      quote = "'";
+      i += 1;
+      continue;
+    }
+    if (ch === "「") {
+      out.push('"');
+      quote = "」";
+      i += 1;
+      continue;
+    }
+    if (ch === "」") {
+      out.push('"');
+      quote = '"';
+      i += 1;
+      continue;
+    }
+    if (ch === "『") {
+      out.push("'");
+      quote = "』";
+      i += 1;
+      continue;
+    }
+    if (ch === "』") {
+      out.push("'");
+      quote = "'";
+      i += 1;
+      continue;
+    }
+
+    out.push(TO_ASCII[ch] || ch);
+    i += 1;
+  }
+
+  return out.join("");
+}
+
+async function normalizeDocument(editor) {
+  const original = editor.document.getText();
+  const converted = toAscii(original);
+  if (converted === original) {
+    return false;
+  }
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(
+    editor.document.uri,
+    new vscode.Range(
+      editor.document.positionAt(0),
+      editor.document.positionAt(original.length)
+    ),
+    converted
+  );
+  const applied = await vscode.workspace.applyEdit(edit);
+  if (!applied) {
+    return false;
+  }
+  await editor.document.save();
+  return true;
+}
+
 function getOutput() {
   if (!outputChannel) {
     outputChannel = vscode.window.createOutputChannel("中文 C");
@@ -475,6 +652,7 @@ async function runCurrentFile(context) {
   }
 
   await editor.document.save();
+  const normalized = await normalizeDocument(editor);
   const file = editor.document.uri.fsPath;
 
   let stdinText;
@@ -493,6 +671,9 @@ async function runCurrentFile(context) {
   channel.clear();
   channel.show(true);
   channel.appendLine("▶ 运行 " + path.basename(file));
+  if (normalized) {
+    channel.appendLine("（已自动把代码区的全角语法转成英文）");
+  }
 
   const script = resolveScript(context);
   if (!fs.existsSync(script)) {
@@ -534,6 +715,7 @@ async function translateCurrentFile(context) {
   }
 
   await editor.document.save();
+  await normalizeDocument(editor);
   const file = editor.document.uri.fsPath;
   const script = resolveScript(context);
   if (!fs.existsSync(script)) {
@@ -642,5 +824,5 @@ function deactivate() {
 module.exports = {
   activate,
   deactivate,
-  _test: { onTypeFormatting, insideStringOrComment },
+  _test: { onTypeFormatting, insideStringOrComment, needsInput, toAscii },
 };

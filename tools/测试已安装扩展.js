@@ -8,7 +8,7 @@ const installed = path.join(
   process.env.USERPROFILE,
   ".vscode",
   "extensions",
-  "zhongwen-code.zhc-0.6.3"
+  "zhongwen-code.zhc-0.6.4"
 );
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "zhc-no-script-"));
 const file = path.join(workspace, "测试.zhc");
@@ -68,6 +68,7 @@ const mockVscode = {
   workspace: {
     workspaceFolders: [{ uri: { fsPath: workspace } }],
     getConfiguration: () => ({ get: (key, fallback) => fallback }),
+    applyEdit: () => Promise.resolve(true),
     openTextDocument: () => Promise.resolve({}),
   },
   window: {
