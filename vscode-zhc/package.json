@@ -3,7 +3,7 @@
   "displayName": "中文 C",
   "description": "在 VS Code 里写中文 C：高亮、补全、悬停、一键运行、课程",
   "version": "0.2.0",
-  "publisher": "zhongwen-c",
+  "publisher": "zhongwen-code",
   "engines": {
     "vscode": "^1.80.0"
   },
