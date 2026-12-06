@@ -8,7 +8,7 @@ const installed = path.join(
   process.env.USERPROFILE,
   ".vscode",
   "extensions",
-  "zhongwen-code.zhc-0.5.0"
+  "zhongwen-code.zhc-0.6.0"
 );
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "zhc-no-script-"));
 const file = path.join(workspace, "测试.zhc");
@@ -53,6 +53,7 @@ const mockVscode = {
   languages: {
     registerCompletionItemProvider: () => ({}),
     registerHoverProvider: () => ({}),
+    registerOnTypeFormattingEditProvider: () => ({}),
   },
   commands: {
     registerCommand: (name, handler) => {

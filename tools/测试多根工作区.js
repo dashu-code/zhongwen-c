@@ -44,6 +44,7 @@ const mockVscode = {
   languages: {
     registerCompletionItemProvider: () => ({}),
     registerHoverProvider: () => ({}),
+    registerOnTypeFormattingEditProvider: () => ({}),
   },
   commands: {
     registerCommand: (name, handler) => {

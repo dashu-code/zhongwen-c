@@ -236,6 +236,161 @@ function needsInput(source) {
   return /(输入|读入)\s*\(|scanf\s*\(/.test(source);
 }
 
+const FULL_WIDTH = {
+  "(": "（", ")": "）", "{": "｛", "}": "｝",
+  "[": "【", "]": "】", ";": "；", ",": "，",
+  ":": "：", "<": "＜", ">": "＞", "=": "＝",
+  "+": "＋", "-": "－", "*": "＊", "/": "／",
+  "%": "％", "!": "！", "&": "＆", "|": "｜",
+  "^": "＾", "~": "～", "?": "？", "#": "＃",
+  '"': "“", "'": "‘",
+};
+const PAIR_CLOSE = { "(": ")", "{": "}", "[": "]", '"': '"', "'": "'" };
+const PAIR_CLOSE_FULL = { "(": "）", "{": "｝", "[": "】", '"': "”", "'": "’" };
+const ON_TYPE_TRIGGERS = Object.keys(FULL_WIDTH);
+
+function insideStringOrComment(text) {
+  let i = 0;
+  let quote = null;
+  let depth = 0;
+  let line = false;
+  let block = false;
+
+  while (i < text.length) {
+    const ch = text[i];
+
+    if (line) {
+      if (ch === "\n") {
+        line = false;
+      }
+      i += 1;
+      continue;
+    }
+    if (block) {
+      if (text.startsWith("*/", i) || text.startsWith("＊／", i)) {
+        block = false;
+        i += 2;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+    if (quote) {
+      if (ch === "\\" && i + 1 < text.length) {
+        i += 2;
+        continue;
+      }
+      if (quote === "”") {
+        if (ch === "“") {
+          depth += 1;
+          i += 1;
+          continue;
+        }
+        if (ch === "”") {
+          if (depth > 0) {
+            depth -= 1;
+          } else {
+            quote = null;
+          }
+          i += 1;
+          continue;
+        }
+        if (ch === '"') {
+          quote = null;
+          i += 1;
+          continue;
+        }
+      } else if (quote === "’") {
+        if (ch === "’" || ch === "'") {
+          quote = null;
+          i += 1;
+          continue;
+        }
+      } else if (ch === quote) {
+        quote = null;
+        i += 1;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (text.startsWith("//", i) || text.startsWith("／／", i)) {
+      line = true;
+      i += 2;
+      continue;
+    }
+    if (text.startsWith("/*", i) || text.startsWith("／＊", i)) {
+      block = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "“") {
+      quote = ch === '"' ? '"' : "”";
+      depth = 0;
+      i += 1;
+      continue;
+    }
+    if (ch === "'" || ch === "‘") {
+      quote = ch === "'" ? "'" : "’";
+      i += 1;
+      continue;
+    }
+    if (ch === "「") {
+      quote = "」";
+      i += 1;
+      continue;
+    }
+    if (ch === "『") {
+      quote = "』";
+      i += 1;
+      continue;
+    }
+    i += 1;
+  }
+
+  return Boolean(quote || line || block);
+}
+
+function onTypeFormatting(document, position) {
+  if (!vscode.workspace.getConfiguration("zhc").get("autoFullWidth", true)) {
+    return [];
+  }
+  const offset = document.offsetAt(position);
+  if (offset <= 0) {
+    return [];
+  }
+  const text = document.getText();
+  const startOffset = offset - 1;
+  const typed = text.slice(startOffset, offset);
+  if (!(typed in FULL_WIDTH)) {
+    return [];
+  }
+  if (insideStringOrComment(text.slice(0, startOffset))) {
+    return [];
+  }
+
+  const next = text.slice(offset, offset + 1);
+  const close = PAIR_CLOSE[typed];
+  if (close && next === close) {
+    return [
+      vscode.TextEdit.replace(
+        new vscode.Range(
+          document.positionAt(startOffset),
+          document.positionAt(offset + 1)
+        ),
+        FULL_WIDTH[typed] + PAIR_CLOSE_FULL[typed]
+      ),
+    ];
+  }
+  return [
+    vscode.TextEdit.replace(
+      new vscode.Range(document.positionAt(startOffset), position),
+      FULL_WIDTH[typed]
+    ),
+  ];
+}
+
 function getOutput() {
   if (!outputChannel) {
     outputChannel = vscode.window.createOutputChannel("中文 C");
@@ -415,6 +570,11 @@ function activate(context) {
   context.subscriptions.push(
     vscode.languages.registerCompletionItemProvider("zhc", completionProvider()),
     vscode.languages.registerHoverProvider("zhc", hoverProvider()),
+    vscode.languages.registerOnTypeFormattingEditProvider(
+      "zhc",
+      { provideOnTypeFormattingEdits: onTypeFormatting },
+      ...ON_TYPE_TRIGGERS
+    ),
     vscode.commands.registerCommand("zhc.run", () => runCurrentFile(context)),
     vscode.commands.registerCommand("zhc.translate", () =>
       translateCurrentFile(context)
@@ -445,4 +605,8 @@ function deactivate() {
   }
 }
 
-module.exports = { activate, deactivate };
+module.exports = {
+  activate,
+  deactivate,
+  _test: { onTypeFormatting, insideStringOrComment },
+};

@@ -66,6 +66,7 @@ const mockVscode = {
       registered.hover = provider;
       return {};
     },
+    registerOnTypeFormattingEditProvider: () => ({}),
   },
   commands: {
     registerCommand: () => ({}),
