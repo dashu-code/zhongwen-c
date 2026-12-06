@@ -6,9 +6,11 @@
 
 ## 三步开始
 
-1. **装扩展**：按 `Ctrl+Shift+X` 打开扩展面板 → 点右上角 `...` → 「从 VSIX 安装…」→ 选 `dist/zhc-0.2.0.vsix`。
+1. **装扩展**：按 `Ctrl+Shift+X` 打开扩展面板，搜 **中文 C**（或 `zhongwen-code.zhc`），点 **Install**。
 2. **重载窗口**：`Ctrl+Shift+P` → `Developer: Reload Window`。
 3. **写第一个程序**：`Ctrl+Shift+P` → 「中文 C: 新建示例文件」→ 按 `Ctrl+S` 保存成 `.zhc` → 点编辑器右上角 ▶（或按 `Ctrl+Enter`）。
+
+完整步骤见 [教程.md](教程.md)。
 
 输出出现在右边的「中文 C 输出」面板里。**不打开终端，不弹黑框。**
 
@@ -50,7 +52,7 @@
 ## 项目结构
 
 - `vscode-zhc/` —— VS Code 扩展源码（语法、补全、运行器）
-- `dist/zhc-0.2.0.vsix` —— 扩展安装包
+- `dist/zhc-0.2.1.vsix` —— 扩展安装包
 - `zhc.py` —— 中文 C → 标准 C 的翻译器
 - `教学/` —— 大纲、10 课教案、教师手册
 - `我的中文C/` —— 四个起步程序
@@ -72,3 +74,4 @@ MIT，见 [LICENSE](LICENSE)。
 2. 中文输入法选字期间补全可能不弹，提交后弹；`Ctrl+Space` 可以强制弹出。
 3. 运行和翻译需要 Python 3.10+ 与 gcc 在 PATH；缺了扩展会提示，不会打开终端。
 4. 还没有 `LICENSE`，开源前要选一个。
+

@@ -4,10 +4,9 @@
 
 ## 安装
 
-1. 打开 VS Code，按 `Ctrl+Shift+X`。
-2. 点扩展面板右上角 `...` → 「从 VSIX 安装…」。
-3. 选 `dist/zhc-0.2.0.vsix`。
-4. `Ctrl+Shift+P` → `Developer: Reload Window`。
+在 VS Code 扩展面板搜 **中文 C**，或 `zhongwen-code.zhc`，点 **Install**，然后 `Ctrl+Shift+P` → `Developer: Reload Window`。
+
+也可以从 VSIX 装：扩展面板右上角 `...` → 「从 VSIX 安装…」→ 选 `dist/zhc-0.2.1.vsix`，再重载窗口。
 
 ## 三步开始
 
@@ -46,3 +45,4 @@ Python 3.10+ 和 `gcc` 在 PATH。缺了运行时会提示，不会打开终端�
 - 「中文 C: 新建示例文件」
 - 「中文 C: 打开课程」：📖 按钮
 - 「中文 C: 查看翻译结果」：新开一个 C 文件看生成的代码
+

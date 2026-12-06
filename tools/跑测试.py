@@ -39,6 +39,7 @@ SUITES = [
     ("补全数据", ["node", "vscode-zhc/test-data.js"], None),
     ("补全与悬停", ["node", "vscode-zhc/test-completion.js"], None),
     ("后台运行", ["node", "vscode-zhc/test-runner.js"], None),
+    ("多根工作区", ["node", "tools/测试多根工作区.js"], None),
     ("语法 tokenize", ["node", "vscode-zhc/test-grammar.js"], "grammar"),
 ]
 

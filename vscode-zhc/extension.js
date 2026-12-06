@@ -139,30 +139,81 @@ function hoverProvider() {
   };
 }
 
-function workspaceRoot() {
-  const folders = vscode.workspace.workspaceFolders;
-  return folders && folders.length ? folders[0].uri.fsPath : undefined;
+function workspaceFolders() {
+  return (vscode.workspace.workspaceFolders || []).map(
+    (folder) => folder.uri.fsPath
+  );
+}
+
+function activeFileRoot() {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || editor.document.uri.scheme !== "file") {
+    return undefined;
+  }
+  const file = editor.document.uri.fsPath;
+  for (const root of workspaceFolders()) {
+    if (file === root || file.startsWith(root + path.sep)) {
+      return root;
+    }
+  }
+  return path.dirname(file);
+}
+
+function firstExistingFile(candidates) {
+  for (const candidate of candidates) {
+    if (!candidate) {
+      continue;
+    }
+    try {
+      if (fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    } catch (_) {
+      // 继续找下一个
+    }
+  }
+  return undefined;
 }
 
 function resolveScript(context) {
   const config = vscode.workspace.getConfiguration("zhc");
   const configured = String(config.get("script", "") || "").trim();
+  const candidates = [];
+
   if (configured) {
     if (path.isAbsolute(configured)) {
-      return configured;
+      candidates.push(configured);
+    } else {
+      const root = activeFileRoot() || workspaceFolders()[0];
+      if (root) {
+        candidates.push(path.join(root, configured));
+      }
+      candidates.push(configured);
     }
-    const root = workspaceRoot();
-    return root ? path.join(root, configured) : configured;
   }
 
-  const root = workspaceRoot();
-  if (root) {
-    const local = path.join(root, "zhc.py");
-    if (fs.existsSync(local)) {
-      return local;
+  const activeRoot = activeFileRoot();
+  if (activeRoot) {
+    candidates.push(path.join(activeRoot, "zhc.py"));
+  }
+  for (const root of workspaceFolders()) {
+    candidates.push(path.join(root, "zhc.py"));
+  }
+  candidates.push(context.asAbsolutePath("zhc.py"));
+
+  return firstExistingFile(candidates) || candidates[candidates.length - 1];
+}
+
+function runCwd(script, file) {
+  if (script) {
+    const scriptRoot = path.dirname(script);
+    for (const root of workspaceFolders()) {
+      if (scriptRoot === root || scriptRoot.startsWith(root + path.sep)) {
+        return root;
+      }
     }
   }
-  return context.asAbsolutePath("zhc.py");
+  return activeFileRoot() || path.dirname(file);
 }
 
 function pythonCandidates() {
@@ -316,9 +367,17 @@ async function runCurrentFile(context) {
   const panel = ensurePanel();
   panel.webview.html = outputHtml("运行中…", { label: "正在编译并运行" });
 
+  const script = resolveScript(context);
+  if (!fs.existsSync(script)) {
+    vscode.window.showErrorMessage(
+      "找不到 zhc.py：扩展安装不完整，请重新安装中文 C。"
+    );
+    return;
+  }
+
   try {
-    const result = await runner.runFile(file, resolveScript(context), {
-      cwd: workspaceRoot() || path.dirname(file),
+    const result = await runner.runFile(file, script, {
+      cwd: runCwd(script, file),
       pythonCandidates: pythonCandidates(),
       stdinText,
     });
@@ -345,8 +404,15 @@ async function translateCurrentFile(context) {
 
   await editor.document.save();
   const file = editor.document.uri.fsPath;
-  const result = await runner.translateFile(file, resolveScript(context), {
-    cwd: workspaceRoot() || path.dirname(file),
+  const script = resolveScript(context);
+  if (!fs.existsSync(script)) {
+    vscode.window.showErrorMessage(
+      "找不到 zhc.py：扩展安装不完整，请重新安装中文 C。"
+    );
+    return;
+  }
+  const result = await runner.translateFile(file, script, {
+    cwd: runCwd(script, file),
     pythonCandidates: pythonCandidates(),
   });
 
