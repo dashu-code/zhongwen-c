@@ -13,7 +13,7 @@
 """
 from __future__ import annotations
 
-import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -22,7 +22,15 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.6.5"
+VERSION = "0.6.6"
+CACHE_VERSION = "2"
+CACHE_LIMIT = 200
+COMPILE_FLAGS = [
+    "-pipe", "-std=c11", "-Wall", "-Wextra",
+    "-fdiagnostics-color=never",
+    "-finput-charset=UTF-8", "-fexec-charset=UTF-8",
+]
+CACHE_DIR = os.path.join(tempfile.gettempdir(), "zhc-cache")
 
 # ---------------------------------------------------------------------------
 # 词表
@@ -690,25 +698,78 @@ def _needs_input(source: str) -> bool:
     return False
 
 
-def compile_and_run(
-    c_source: str,
-    *,
-    verbose: bool = False,
-    stdin_text: str | None = None,
-    original_source: str = "",
-) -> int:
-    compiler = _find_compiler()
+def _cache_key(c_source: str, compiler: str) -> str:
+    try:
+        stamp = str(os.path.getmtime(compiler))
+    except OSError:
+        stamp = ""
+    digest = hashlib.sha256()
+    for part in (CACHE_VERSION, compiler, stamp, *COMPILE_FLAGS, "-lm", c_source):
+        digest.update(part.encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()[:40]
+
+
+def _cache_path(key: str) -> str:
+    suffix = ".exe" if os.name == "nt" else ""
+    return os.path.join(CACHE_DIR, key + suffix)
+
+
+def _cache_lookup(key: str) -> str | None:
+    path = _cache_path(key)
+    try:
+        if os.path.isfile(path) and os.path.getsize(path) > 0:
+            return path
+    except OSError:
+        pass
+    return None
+
+
+def _prune_cache() -> None:
+    try:
+        entries = [entry for entry in os.scandir(CACHE_DIR) if entry.is_file()]
+        if len(entries) <= CACHE_LIMIT:
+            return
+        entries.sort(key=lambda entry: entry.stat().st_mtime, reverse=True)
+        for entry in entries[CACHE_LIMIT:]:
+            try:
+                os.unlink(entry.path)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _cache_store(key: str, exe_path: str) -> None:
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        destination = _cache_path(key)
+        temporary = destination + ".tmp"
+        shutil.copy2(exe_path, temporary)
+        os.replace(temporary, destination)
+        _prune_cache()
+    except OSError:
+        pass
+
+
+def _compile_program(
+    c_source: str, compiler: str, use_cache: bool = True
+) -> tuple[str | None, str | None, str | None, int, bool]:
+    """返回 (exe, workdir, stderr, 退出码, 是否缓存命中)。"""
+    key = _cache_key(c_source, compiler) if use_cache else ""
+    if use_cache:
+        cached = _cache_lookup(key)
+        if cached:
+            return cached, None, None, 0, True
+
     workdir = tempfile.mkdtemp(prefix="zhc-")
     source_path = os.path.join(workdir, "prog.c")
     exe_path = os.path.join(workdir, "prog.exe" if os.name == "nt" else "prog")
-
     with open(source_path, "w", encoding="utf-8") as handle:
         handle.write(c_source)
 
     compile_cmd = [
-        compiler, "-std=c11", "-Wall", "-Wextra",
-        "-fdiagnostics-color=never",
-        "-finput-charset=UTF-8", "-fexec-charset=UTF-8",
+        compiler, *COMPILE_FLAGS,
         source_path, "-o", exe_path, "-lm",
     ]
     compiled = subprocess.run(
@@ -717,12 +778,35 @@ def compile_and_run(
         **_hidden_window(),
     )
     if compiled.returncode != 0:
-        _print_diagnostics(compiled.stderr, verbose, original_source)
-        if verbose:
+        return None, workdir, compiled.stderr, compiled.returncode, False
+
+    if use_cache:
+        _cache_store(key, exe_path)
+    return exe_path, workdir, None, 0, False
+
+
+def compile_and_run(
+    c_source: str,
+    *,
+    verbose: bool = False,
+    stdin_text: str | None = None,
+    original_source: str = "",
+    use_cache: bool = True,
+) -> int:
+    compiler = _find_compiler()
+    exe_path, workdir, compile_stderr, compile_code, cached = _compile_program(
+        c_source, compiler, use_cache
+    )
+    if exe_path is None:
+        _print_diagnostics(compile_stderr or "", verbose, original_source)
+        if verbose and workdir:
             print(f"（中间文件保留在 {workdir}）", file=sys.stderr)
-        else:
+        elif workdir:
             shutil.rmtree(workdir, ignore_errors=True)
-        return compiled.returncode
+        return compile_code
+
+    if cached and verbose:
+        print("（使用编译缓存）", file=sys.stderr)
 
     try:
         # 读键盘的程序在交互终端里不设超时；否则 10 秒兜底，防止死循环
@@ -741,7 +825,8 @@ def compile_and_run(
             print("程序运行超过 10 秒：可能是在等键盘输入，可以用 --输入 提供。", file=sys.stderr)
         else:
             print("程序运行超过 10 秒，已经停止（是死循环吗？）", file=sys.stderr)
-        shutil.rmtree(workdir, ignore_errors=True)
+        if workdir:
+            shutil.rmtree(workdir, ignore_errors=True)
         return -1
 
     output = normalize_newlines(decode_output(run.stdout))
@@ -751,7 +836,8 @@ def compile_and_run(
     if error_output:
         print(error_output, file=sys.stderr, end="")
 
-    shutil.rmtree(workdir, ignore_errors=True)
+    if workdir:
+        shutil.rmtree(workdir, ignore_errors=True)
     return run.returncode
 
 
@@ -777,7 +863,9 @@ def parse_diagnostics(stderr: str) -> list[dict]:
     return items
 
 
-def run_source(source: str, stdin_text: str | None = None) -> dict:
+def run_source(
+    source: str, stdin_text: str | None = None, use_cache: bool = True
+) -> dict:
     """给界面用的结构化运行接口：翻译 → 编译 → 运行，全程不打印。"""
     started = time.perf_counter()
     result: dict = {
@@ -791,6 +879,7 @@ def run_source(source: str, stdin_text: str | None = None) -> dict:
         "returncode": None,
         "c_code": "",
         "duration": 0.0,
+        "cached": False,
     }
 
     try:
@@ -816,43 +905,38 @@ def run_source(source: str, stdin_text: str | None = None) -> dict:
         )
         return result
 
-    workdir = tempfile.mkdtemp(prefix="zhc-app-")
-    source_path = os.path.join(workdir, "prog.c")
-    exe_path = os.path.join(workdir, "prog.exe" if os.name == "nt" else "prog")
-    with open(source_path, "w", encoding="utf-8") as handle:
-        handle.write(c_code)
+    exe_path, workdir, compile_stderr, _compile_code, cached = _compile_program(
+        c_code, compiler, use_cache
+    )
+    if exe_path is None:
+        errors = parse_diagnostics(compile_stderr or "")
+        if errors:
+            message = errors[0]["message"]
+        elif "undefined reference to" in (compile_stderr or ""):
+            message = "链接失败：有函数没有实现，或者漏了「整数 主函数()」。检查一下名字拼写。"
+        elif "ld returned" in (compile_stderr or ""):
+            message = "链接失败：最后一步没通过，检查是不是漏了「整数 主函数()」。"
+        else:
+            # 链接错误常常没有行号，把编译器最后一句原文兜出来
+            tail = [
+                line.strip()
+                for line in (compile_stderr or "").splitlines()
+                if line.strip()
+            ]
+            message = tail[-1] if tail else "编译失败（编译器没有给出具体信息）"
+        result.update(
+            stage="编译",
+            errors=errors,
+            message=message,
+            duration=round(time.perf_counter() - started, 2),
+        )
+        if workdir:
+            shutil.rmtree(workdir, ignore_errors=True)
+        return result
+
+    result["cached"] = cached
 
     try:
-        compiled = subprocess.run(
-            [
-                compiler, "-std=c11", "-Wall", "-Wextra",
-                "-fdiagnostics-color=never",
-                "-finput-charset=UTF-8", "-fexec-charset=UTF-8",
-                source_path, "-o", exe_path, "-lm",
-            ],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            **_hidden_window(),
-        )
-        if compiled.returncode != 0:
-            errors = parse_diagnostics(compiled.stderr)
-            if errors:
-                message = errors[0]["message"]
-            elif "undefined reference to" in compiled.stderr:
-                message = "链接失败：有函数没有实现，或者漏了「整数 主函数()」。检查一下名字拼写。"
-            elif "ld returned" in compiled.stderr:
-                message = "链接失败：最后一步没通过，检查是不是漏了「整数 主函数()」。"
-            else:
-                # 链接错误常常没有行号，把编译器最后一句原文兜出来
-                tail = [line.strip() for line in compiled.stderr.splitlines() if line.strip()]
-                message = tail[-1] if tail else "编译失败（编译器没有给出具体信息）"
-            result.update(
-                stage="编译",
-                errors=errors,
-                message=message,
-                duration=round(time.perf_counter() - started, 2),
-            )
-            return result
-
         try:
             run = subprocess.run(
                 [exe_path],
@@ -879,7 +963,8 @@ def run_source(source: str, stdin_text: str | None = None) -> dict:
         )
         return result
     finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+        if workdir:
+            shutil.rmtree(workdir, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -887,6 +972,8 @@ def run_source(source: str, stdin_text: str | None = None) -> dict:
 # ---------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    import argparse
+
     parser = argparse.ArgumentParser(
         prog="zhc", description="中文 C 原型翻译器（中文关键字 → 标准 C）"
     )
@@ -898,6 +985,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--竞赛", action="store_true",
                         help="检查能否导出到竞赛环境（ASCII 标识符）")
     parser.add_argument("--详细", action="store_true", help="保留编译器的英文原文")
+    parser.add_argument("--无缓存", action="store_true",
+                        help="每次重新编译，不使用编译缓存")
     parser.add_argument("--版本", action="version", version=f"zhc {VERSION}")
     args = parser.parse_args(argv)
 
@@ -943,6 +1032,7 @@ def main(argv: list[str] | None = None) -> int:
                 verbose=args.详细,
                 stdin_text=stdin_text,
                 original_source=source,
+                use_cache=not args.无缓存,
             )
         except 中文C错误 as error:
             print(f"运行失败：{error.message}", file=sys.stderr)

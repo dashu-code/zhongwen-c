@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import pathlib
+import shutil
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -269,6 +271,38 @@ class 读取测试(unittest.TestCase):
 
 
 class 编译测试(unittest.TestCase):
+    def test_缓存键随源码变化(self):
+        self.assertNotEqual(
+            zhc._cache_key("int a;", "gcc"),
+            zhc._cache_key("int b;", "gcc"),
+        )
+
+    def test_编译缓存命中(self):
+        compiler = zhc._find_compiler()
+        if not compiler:
+            self.skipTest("没有 gcc")
+        source = f"int main(){{return 0;}} // {time.time_ns()}"
+        first_exe, first_dir, first_err, _, first_cached = zhc._compile_program(
+            source, compiler, True
+        )
+        self.assertIsNotNone(first_exe, first_err)
+        self.assertFalse(first_cached)
+        try:
+            second_exe, second_dir, second_err, _, second_cached = zhc._compile_program(
+                source, compiler, True
+            )
+            self.assertIsNotNone(second_exe, second_err)
+            self.assertTrue(second_cached)
+            self.assertTrue(os.path.isfile(second_exe))
+            self.assertEqual(
+                zhc._cache_path(zhc._cache_key(source, compiler)),
+                second_exe,
+            )
+        finally:
+            for folder in (first_dir, second_dir):
+                if folder:
+                    shutil.rmtree(folder, ignore_errors=True)
+
     def test_没有编译器时给中文提示(self):
         from unittest import mock
 
@@ -331,3 +365,4 @@ class 编译测试(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
