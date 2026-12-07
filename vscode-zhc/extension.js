@@ -233,7 +233,127 @@ function activeEditor() {
 }
 
 function needsInput(source) {
-  return /(输入|读入)\s*[（(]|scanf\s*[（(]/.test(source);
+  const inputFunctions = new Set(["输入", "读入", "scanf", "getchar", "fgets", "gets"]);
+  let i = 0;
+  let quote = null;
+  let depth = 0;
+  let lineComment = false;
+  let blockComment = false;
+
+  while (i < source.length) {
+    const ch = source[i];
+
+    if (lineComment) {
+      if (ch === "\n") {
+        lineComment = false;
+      }
+      i += 1;
+      continue;
+    }
+    if (blockComment) {
+      if (source.startsWith("*/", i) || source.startsWith("＊／", i)) {
+        blockComment = false;
+        i += 2;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+    if (quote) {
+      if (ch === "\\" && i + 1 < source.length) {
+        i += 2;
+        continue;
+      }
+      if (quote === "”") {
+        if (ch === "“") {
+          depth += 1;
+          i += 1;
+          continue;
+        }
+        if (ch === "”") {
+          if (depth > 0) {
+            depth -= 1;
+          } else {
+            quote = null;
+          }
+          i += 1;
+          continue;
+        }
+        if (ch === '"') {
+          quote = null;
+          i += 1;
+          continue;
+        }
+      } else if (quote === "’") {
+        if (ch === "’" || ch === "'") {
+          quote = null;
+          i += 1;
+          continue;
+        }
+      } else if (ch === quote) {
+        quote = null;
+        i += 1;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (source.startsWith("//", i) || source.startsWith("／／", i)) {
+      lineComment = true;
+      i += 2;
+      continue;
+    }
+    if (source.startsWith("/*", i) || source.startsWith("／＊", i)) {
+      blockComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "“") {
+      quote = ch === '"' ? '"' : "”";
+      depth = 0;
+      i += 1;
+      continue;
+    }
+    if (ch === "'" || ch === "‘") {
+      quote = ch === "'" ? "'" : "’";
+      i += 1;
+      continue;
+    }
+    if (ch === "「") {
+      quote = "」";
+      i += 1;
+      continue;
+    }
+    if (ch === "『") {
+      quote = "』";
+      i += 1;
+      continue;
+    }
+
+    if (/[\p{L}\p{N}_]/u.test(ch)) {
+      let end = i + 1;
+      while (end < source.length && /[\p{L}\p{N}_]/u.test(source[end])) {
+        end += 1;
+      }
+      const word = source.slice(i, end);
+      if (inputFunctions.has(word)) {
+        let j = end;
+        while (j < source.length && /[ \t]/.test(source[j])) {
+          j += 1;
+        }
+        if (source[j] === "(" || source[j] === "（") {
+          return true;
+        }
+      }
+      i = end;
+      continue;
+    }
+
+    i += 1;
+  }
+
+  return false;
 }
 
 const TO_ASCII = {

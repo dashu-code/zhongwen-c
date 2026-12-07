@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""中文 C（zhc）0.1 —— 词法翻译器
+"""中文 C（zhc）0.6.5 —— 词法翻译器
 
 把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
 中英可以混写，翻译结果直接交给 gcc / clang。
@@ -22,7 +22,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.1.0"
+VERSION = "0.6.5"
 
 # ---------------------------------------------------------------------------
 # 词表
@@ -35,6 +35,9 @@ KEYWORDS: dict[str, str] = {
     "单精度": "float",
     "双精度": "double",
     "空": "void",
+    "布尔": "bool",
+    "真": "true",
+    "假": "false",
     "短整数": "short",
     "长整数": "long",
     "有符号": "signed",
@@ -130,6 +133,7 @@ DIRECTIVES: dict[str, str] = {
     "包含": "include",
     "定义": "define",
     "取消定义": "undef",
+    "如果": "if",
     "如果定义": "ifdef",
     "如果未定义": "ifndef",
     "结束如果": "endif",
@@ -141,7 +145,7 @@ DIRECTIVES: dict[str, str] = {
 }
 
 ENGLISH_DIRECTIVES = {
-    "include", "define", "undef", "ifdef", "ifndef", "endif",
+    "include", "define", "undef", "if", "ifdef", "ifndef", "endif",
     "else", "elif", "pragma", "error", "line",
 }
 
@@ -160,7 +164,7 @@ HEADER_OPENERS = {"<": ">", "《": "》", "＜": "＞", "〈": "〉"}
 
 # 只有类型关键字粘连时才提示；循环次数、返回值这类正常变量名不该被拦
 TYPE_KEYWORDS = {
-    "整数", "字符", "单精度", "双精度", "空", "短整数", "长整数",
+    "整数", "字符", "单精度", "双精度", "空", "布尔", "短整数", "长整数",
     "有符号", "无符号", "无符号整数", "无符号字符", "无符号短整数",
     "无符号长整数", "结构体", "联合体", "枚举", "类型定义", "类型别名",
     "常量", "静态", "外部", "寄存器", "易变", "自动",
@@ -623,6 +627,69 @@ def _print_diagnostics(stderr: str, verbose: bool, source_text: str = "") -> Non
         print("编译失败（没有识别出具体错误行）。", file=sys.stderr)
 
 
+def _needs_input(source: str) -> bool:
+    """只看代码区的标识符，字符串和注释里的 scanf 不算输入。"""
+    i, limit = 0, len(source)
+    quote = None
+    line_comment = False
+    block_comment = False
+    input_functions = {"scanf", "getchar", "fgets", "gets"}
+
+    while i < limit:
+        ch = source[i]
+
+        if line_comment:
+            if ch == "\n":
+                line_comment = False
+            i += 1
+            continue
+        if block_comment:
+            if source.startswith("*/", i):
+                block_comment = False
+                i += 2
+            else:
+                i += 1
+            continue
+        if quote:
+            if ch == "\\" and i + 1 < limit:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+
+        if source.startswith("//", i):
+            line_comment = True
+            i += 2
+            continue
+        if source.startswith("/*", i):
+            block_comment = True
+            i += 2
+            continue
+        if ch in "\"'":
+            quote = ch
+            i += 1
+            continue
+        if ch.isalpha() or ch == "_":
+            end = i + 1
+            while end < limit and (source[end].isalnum() or source[end] == "_"):
+                end += 1
+            word = source[i:end]
+            if word in input_functions:
+                j = end
+                while j < limit and source[j] in " \t":
+                    j += 1
+                if j < limit and source[j] == "(":
+                    return True
+            i = end
+            continue
+
+        i += 1
+
+    return False
+
+
 def compile_and_run(
     c_source: str,
     *,
@@ -659,7 +726,7 @@ def compile_and_run(
 
     try:
         # 读键盘的程序在交互终端里不设超时；否则 10 秒兜底，防止死循环
-        needs_input = "scanf" in c_source
+        needs_input = _needs_input(c_source)
         interactive = sys.stdin.isatty()
         use_timeout = stdin_text is not None or not needs_input or not interactive
         run = subprocess.run(

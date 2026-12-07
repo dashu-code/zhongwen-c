@@ -537,7 +537,9 @@ def one_case(
         print(f"      翻译报错 第{error.line}行：{error.message}")
         return False
 
-    with tempfile.TemporaryDirectory(prefix="zhc-stress-") as folder:
+    with tempfile.TemporaryDirectory(
+        prefix="zhc-stress-", ignore_cleanup_errors=True
+    ) as folder:
         workdir = pathlib.Path(folder)
         c_path = workdir / "prog.c"
         exe_path = workdir / ("prog.exe" if os.name == "nt" else "prog")

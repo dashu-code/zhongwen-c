@@ -99,6 +99,12 @@ if (insideStringOrComment("输出（")) {
 if (!needsInput('输入（“%d”，&a）；') || !needsInput('scanf（"%d", &a）;')) {
   throw new Error("全角括号的输入没有被识别");
 }
+if (needsInput('// 输入（“%d”，&a）；')) {
+  throw new Error("注释里的输入被误判");
+}
+if (needsInput('输出（“输入（”）；')) {
+  throw new Error("字符串里的输入被误判");
+}
 if (toAscii('输入（“%d”，&a）；') !== '输入("%d",&a);') {
   throw new Error("整篇转换没有处理全角括号/引号");
 }

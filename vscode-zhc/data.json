@@ -37,6 +37,12 @@
       "doc": "同义名「单精度」= float。"
     },
     {
+      "label": "布尔",
+      "c": "bool",
+      "kind": "type",
+      "doc": "布尔 = bool，只能装真或假；需要布尔头文件。"
+    },
+    {
       "label": "常量",
       "c": "const",
       "kind": "type",
@@ -413,6 +419,18 @@
       "c": "rand",
       "kind": "function",
       "doc": "随机数 = rand。"
+    },
+    {
+      "label": "假",
+      "c": "false",
+      "kind": "constant",
+      "doc": "假 = false，布尔值。"
+    },
+    {
+      "label": "真",
+      "c": "true",
+      "kind": "constant",
+      "doc": "真 = true，布尔值。"
     },
     {
       "label": "空指针",

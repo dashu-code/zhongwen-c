@@ -2,7 +2,7 @@
   "name": "zhc",
   "displayName": "中文 C",
   "description": "在 VS Code 里写中文 C：高亮、补全、悬停、一键运行",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "publisher": "zhongwen-code",
   "engines": {
     "vscode": "^1.80.0"

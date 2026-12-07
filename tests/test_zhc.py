@@ -37,6 +37,25 @@ class 翻译测试(unittest.TestCase):
     def test_英文指令原样保留(self):
         self.assertEqual(zhc.translate("#include <stdio.h>\n"), "#include <stdio.h>\n")
 
+    def test_如果指令(self):
+        out = zhc.translate('#如果 1\n输出("a");\n#结束如果\n')
+        self.assertIn("#if 1", out)
+        self.assertIn("#endif", out)
+
+    def test_英文if指令(self):
+        self.assertEqual(zhc.translate("#if 1\n#endif\n"), "#if 1\n#endif\n")
+
+    def test_布尔类型(self):
+        out = zhc.translate("布尔 旗 = 真;\n布尔 关 = 假;")
+        self.assertIn("bool 旗 = true;", out)
+        self.assertIn("bool 关 = false;", out)
+
+    def test_布尔头文件(self):
+        self.assertEqual(
+            zhc.translate("#包含 <布尔文件>\n"),
+            "#include <stdbool.h>\n",
+        )
+
     def test_中英混写(self):
         out = zhc.translate("int 数 = 1; 整数 b = 2;")
         self.assertIn("int 数 = 1;", out)
@@ -204,6 +223,22 @@ class 翻译测试(unittest.TestCase):
     def test_不认识的指令会报错(self):
         with self.assertRaises(zhc.中文C错误):
             zhc.translate("#abc\n")
+
+    def test_注释和字符串里的scanf不算输入(self):
+        self.assertFalse(zhc._needs_input('// scanf("%d", &a);\n'))
+        self.assertFalse(zhc._needs_input('printf("scanf");'))
+        self.assertTrue(zhc._needs_input('scanf("%d", &a);'))
+
+    def test_版本与扩展一致(self):
+        import json
+
+        package = (
+            pathlib.Path(__file__).resolve().parents[1]
+            / "vscode-zhc"
+            / "package.json"
+        )
+        data = json.loads(package.read_text(encoding="utf-8"))
+        self.assertEqual(zhc.VERSION, data["version"])
 
 
 class 读取测试(unittest.TestCase):
