@@ -230,6 +230,14 @@ class 翻译测试(unittest.TestCase):
         self.assertFalse(zhc._needs_input('printf("scanf");'))
         self.assertTrue(zhc._needs_input('scanf("%d", &a);'))
 
+    def test_输入检测与扩展共享用例(self):
+        import json
+
+        fixture = pathlib.Path(__file__).with_name("input-detection.json")
+        for label, source, expected in json.loads(fixture.read_text(encoding="utf-8")):
+            with self.subTest(label=label):
+                self.assertEqual(zhc._needs_input(zhc.translate(source)), expected)
+
     def test_版本与扩展一致(self):
         import json
 

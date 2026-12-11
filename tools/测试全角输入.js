@@ -114,6 +114,9 @@ const header = "#包含 <输入输出。头文件>";
 expectNoEdit("头文件内的句号", header, header.indexOf("。") + 1);
 if (!needsInput("ｓｃａｎｆ　（")) throw new Error("没有识别粘贴的全角输入");
 
-console.log("全角输入规则检查通过");
+for (const [label, code, expected] of require("../tests/input-detection.json")) {
+  if (needsInput(code) !== expected) throw new Error("输入检测结果不符：" + label);
+}
+console.log("全角输入与宏别名检测通过");
 
 

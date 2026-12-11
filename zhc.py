@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""中文 C（zhc）0.6.7 —— 词法翻译器
+"""中文 C（zhc）0.6.8 —— 词法翻译器
 
 把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
 中英可以混写，翻译结果直接交给 gcc / clang。
@@ -22,7 +22,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.6.7"
+VERSION = "0.6.8"
 CACHE_VERSION = "3"
 CACHE_LIMIT = 200
 COMPILE_FLAGS = [
@@ -636,66 +636,51 @@ def _print_diagnostics(stderr: str, verbose: bool, source_text: str = "") -> Non
         print("编译失败（没有识别出具体错误行）。", file=sys.stderr)
 
 
+_INPUT_FUNCTIONS = {"scanf", "getchar", "fgets"}
+_INPUT_PROTECTED = re.compile(r"//[^\n]*|/\*[\s\S]*?(?:\*/|$)|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'")
+_INPUT_IDENT = r"[^\W\d]\w*"
+
+
+def _input_macro_target(body: str) -> str | None:
+    """仅识别对象式名字别名，或函数式宏直接转发的一次调用。"""
+    if body.startswith("("):
+        forward = re.fullmatch(rf"\(([^()]*)\)\s*({_INPUT_IDENT})\s*\([^()]*\)\s*", body)
+        if forward and forward[2] not in re.findall(_INPUT_IDENT, forward[1]):
+            return forward[2]
+        return None
+    name = body.strip()
+    return name if re.fullmatch(_INPUT_IDENT, name) else None
+
+
 def _needs_input(source: str) -> bool:
-    """只看代码区的标识符，字符串和注释里的 scanf 不算输入。"""
-    i, limit = 0, len(source)
-    quote = None
-    line_comment = False
-    block_comment = False
-    input_functions = {"scanf", "getchar", "fgets", "gets"}
+    """对已翻译的 C 按源码顺序判断；遇到调用才解析当时有效的本文件宏。"""
+    source = re.sub(r"\\\r?\n", "", source)
+    def mask(match: re.Match) -> str:
+        text = match[0]
+        return (" " if text.startswith("/") else "@") + "\n" * text.count("\n")
 
-    while i < limit:
-        ch = source[i]
-
-        if line_comment:
-            if ch == "\n":
-                line_comment = False
-            i += 1
+    aliases: dict[str, str | None] = {}
+    previous = None
+    for line in _INPUT_PROTECTED.sub(mask, source).splitlines():
+        if line.lstrip().startswith("#"):
+            definition = re.fullmatch(rf"\s*#\s*(define|undef)\s+({_INPUT_IDENT})(.*)", line)
+            if definition:
+                directive, name, body = definition.groups()
+                if directive == "undef":
+                    aliases.pop(name, None)
+                else:
+                    aliases[name] = _input_macro_target(body)
+            previous = None
             continue
-        if block_comment:
-            if source.startswith("*/", i):
-                block_comment = False
-                i += 2
-            else:
-                i += 1
-            continue
-        if quote:
-            if ch == "\\" and i + 1 < limit:
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-
-        if source.startswith("//", i):
-            line_comment = True
-            i += 2
-            continue
-        if source.startswith("/*", i):
-            block_comment = True
-            i += 2
-            continue
-        if ch in "\"'":
-            quote = ch
-            i += 1
-            continue
-        if ch.isalpha() or ch == "_":
-            end = i + 1
-            while end < limit and (source[end].isalnum() or source[end] == "_"):
-                end += 1
-            word = source[i:end]
-            if word in input_functions:
-                j = end
-                while j < limit and source[j] in " \t":
-                    j += 1
-                if j < limit and source[j] == "(":
+        for token in re.findall(r"\w+|[^\s]", line):
+            if token == "(" and previous is not None:
+                name, seen = previous, set()
+                while name in aliases and name not in seen:
+                    seen.add(name)
+                    name = aliases[name]
+                if name not in seen and name in _INPUT_FUNCTIONS:
                     return True
-            i = end
-            continue
-
-        i += 1
-
+            previous = token
     return False
 
 

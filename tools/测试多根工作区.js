@@ -18,12 +18,14 @@ class SnippetString { constructor(value) { this.value = value; } }
 class Range { constructor(start, end) { this.start = start; this.end = end; } }
 class Hover { constructor(contents, range) { this.contents = contents; this.range = range; } }
 
+let text = "＃包含《输入输出。头文件》\n整数 主函数（）｛输出（『ab』）；｝";
+let prompts = 0;
 const editor = {
   document: {
     languageId: "zhc",
     isUntitled: false,
     uri: { scheme: "file", fsPath: file },
-    getText: () => "＃包含《输入输出。头文件》\n整数 主函数（）｛输出（『ab』）；｝",
+    getText: () => text,
     save: async () => true,
   },
 };
@@ -64,6 +66,7 @@ const mockVscode = {
   },
   window: {
     activeTextEditor: editor,
+    showInputBox: async () => { prompts++; return "42"; },
     createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
     onDidChangeActiveTextEditor: () => ({ dispose() {} }),
     showInformationMessage: () => Promise.resolve(undefined),
@@ -120,7 +123,13 @@ extension.activate({
   if (!captured.options || path.resolve(captured.options.cwd) !== path.resolve(projectRoot)) {
     throw new Error("运行目录不是源码所在的项目根");
   }
-  console.log("多根工作区解析通过");
+  text = '#define IN scanf\nIN("%d", &n);';
+  await commands["zhc.run"]();
+  if (prompts !== 1 || captured.options.stdinText !== "42") throw new Error("宏输入没有传给运行器");
+  text = "gets(buf);";
+  await commands["zhc.run"]();
+  if (prompts !== 1 || captured.options.stdinText !== undefined) throw new Error("gets 不应触发输入框");
+  console.log("多根工作区与运行命令的输入传递通过");
 })().catch((error) => {
   console.error(error);
   process.exit(1);

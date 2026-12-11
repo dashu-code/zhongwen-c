@@ -256,19 +256,61 @@ function protectedEnd(text, i) {
   return -1;
 }
 
-function needsInput(source) {
-  const inputFunctions = new Set(["输入", "读入", "scanf", "getchar", "fgets", "gets"]);
+// 输入提示只检查本文件，不执行预处理器。两个前端共用同一组行为用例。
+function inputCode(source) {
+  source = source.replace(/\\\r?\n/g, "");
+  const parts = [];
+  let start = 0;
   for (let i = 0; i < source.length;) {
-    const protectedTo = protectedEnd(source, i);
-    if (protectedTo < 0) return false;
-    if (protectedTo) { i = protectedTo; continue; }
-    if (/[\p{L}\p{N}_]/u.test(source[i])) {
-      let end = i + 1;
-      while (end < source.length && /[\p{L}\p{N}_]/u.test(source[end])) end++;
-      const word = source.slice(i, end).replace(/[ａ-ｚＡ-Ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
-      if (inputFunctions.has(word) && /^\s*[(（]/u.test(source.slice(end))) return true;
-      i = end;
-    } else i++;
+    const end = protectedEnd(source, i);
+    if (!end) { i++; continue; }
+    const next = end < 0 ? source.length : end;
+    parts.push(source.slice(start, i), QUOTES.has(source[i]) ? "@" : " ",
+      source.slice(i, next).replace(/[^\n]/g, ""));
+    start = i = next;
+  }
+  parts.push(source.slice(start));
+  return parts.join("")
+    .replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/[\p{L}\p{N}_]+/gu, (word) => word === "输入" || word === "读入" ? "scanf" : word);
+}
+
+function inputMacroTarget(body) {
+  if (body.startsWith("(")) {
+    const forward = /^\(([^()]*)\)\s*([\p{L}_][\p{L}\p{N}_]*)\s*\([^()]*\)\s*$/u.exec(body);
+    if (forward && !(forward[1].match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []).includes(forward[2])) return forward[2];
+    return null;
+  }
+  const name = body.trim();
+  return /^[\p{L}_][\p{L}\p{N}_]*$/u.test(name) ? name : null;
+}
+
+function needsInput(source) {
+  const functions = new Set(["scanf", "getchar", "fgets"]);
+  const aliases = new Map();
+  let previous = null;
+  for (const line of inputCode(source).split(/\r?\n/)) {
+    if (line.trimStart().startsWith("#")) {
+      const def = /^\s*#\s*(define|定义|undef|取消定义)\s+([\p{L}_][\p{L}\p{N}_]*)(.*)$/u.exec(line);
+      if (def) {
+        if (def[1] === "undef" || def[1] === "取消定义") aliases.delete(def[2]);
+        else aliases.set(def[2], inputMacroTarget(def[3]));
+      }
+      previous = null;
+      continue;
+    }
+    for (const [token] of line.matchAll(/[\p{L}\p{N}_]+|\S/gu)) {
+      if (token === "(" && previous !== null) {
+        let name = previous;
+        const seen = new Set();
+        while (aliases.has(name) && !seen.has(name)) {
+          seen.add(name);
+          name = aliases.get(name);
+        }
+        if (!seen.has(name) && functions.has(name)) return true;
+      }
+      previous = token;
+    }
   }
   return false;
 }
