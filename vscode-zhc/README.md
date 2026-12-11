@@ -6,7 +6,7 @@
 
 在 VS Code 扩展面板搜 **中文 C**，或 `zhongwen-code.zhc`，点 **Install**，然后 `Ctrl+Shift+P` → `Developer: Reload Window`。
 
-也可以从 VSIX 装：扩展面板右上角 `...` → 「从 VSIX 安装…」→ 选 `dist/zhc-0.6.8.vsix`，再重载窗口。
+也可以从 VSIX 装：扩展面板右上角 `...` → 「从 VSIX 安装…」→ 选 [GitHub Releases](https://github.com/dashu-code/zhongwen-c/releases/latest) 下载的 `.vsix`，再重载窗口。
 
 ## 三步开始
 

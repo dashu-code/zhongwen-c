@@ -1,6 +1,5 @@
 // 用 vscode-textmate 真正跑一遍语法，确认关键词、字符串、注释能拿到 scope。
-// 运行前：npm install vscode-textmate vscode-oniguruma
-// 运行：NODE_PATH=<node_modules> node vscode-zhc/test-grammar.js
+// 仓库根目录：npm ci --prefix vscode-zhc，然后 npm run test:grammar --prefix vscode-zhc。
 const fs = require("fs");
 const path = require("path");
 const vsctm = require("vscode-textmate");

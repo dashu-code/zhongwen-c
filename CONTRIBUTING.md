@@ -9,6 +9,7 @@
 ## 跑测试
 
 ```powershell
+npm ci --prefix vscode-zhc
 python tools/跑测试.py
 ```
 

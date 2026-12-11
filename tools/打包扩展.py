@@ -17,10 +17,6 @@ shutil.copy2(ROOT / "zhc.py", EXT / "zhc.py")
 for name in ("LICENSE", "CHANGELOG.md"):
     shutil.copy2(ROOT / name, EXT / name)
 
-teaching_target = EXT / "教学"
-if teaching_target.exists():
-    shutil.rmtree(teaching_target)
-
 package = json.loads((EXT / "package.json").read_text(encoding="utf-8"))
 version = package["version"]
 
@@ -54,6 +50,7 @@ content_types = """<?xml version="1.0" encoding="utf-8"?>
   <Default Extension=".js" ContentType="application/javascript" />
   <Default Extension=".md" ContentType="text/markdown" />
   <Default Extension=".py" ContentType="text/x-python" />
+  <Default Extension=".png" ContentType="image/png" />
   <Default Extension=".svg" ContentType="image/svg+xml" />
   <Default Extension=".vsixmanifest" ContentType="text/xml" />
 </Types>
@@ -63,8 +60,10 @@ output = DIST / f"zhc-{version}.vsix"
 with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
     archive.writestr("[Content_Types].xml", content_types)
     archive.writestr("extension.vsixmanifest", manifest)
-    for path in sorted(EXT.rglob("*")):
-        if path.is_file() and not path.name.startswith("test-"):
-            archive.write(path, "extension/" + path.relative_to(EXT).as_posix())
+    # 只发布运行所需文件；安装开发依赖后也不能将 node_modules 或测试夹具打入。
+    for name in ("package.json", "README.md", "LICENSE", "CHANGELOG.md", "extension.js", "runner.js",
+                 "zhc.py", "data.json", "language-configuration.json", "syntaxes/zhc.tmLanguage.json",
+                 "media/icon.png", "media/run.png"):
+        archive.write(EXT / name, "extension/" + name)
 
 print(f"已生成 {output}（{output.stat().st_size} 字节）")

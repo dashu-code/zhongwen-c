@@ -2,7 +2,9 @@ name: tests
 
 on:
   push:
+    branches: ["**"]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -20,5 +22,11 @@ jobs:
           node-version: 22
       - name: 安装 gcc
         run: sudo apt-get update && sudo apt-get install -y gcc
+      - name: 从锁文件安装语法测试依赖
+        run: npm ci --prefix vscode-zhc --ignore-scripts --no-audit
+      - name: 打包并校验实际交付物
+        run: |
+          python tools/打包扩展.py
+          python tools/检查安装包.py
       - name: 跑测试
         run: python tools/跑测试.py

@@ -2,7 +2,6 @@ __pycache__/
 *.py[cod]
 build/
 dist/*
-!dist/*.vsix
 node_modules/
 .vscode/
 

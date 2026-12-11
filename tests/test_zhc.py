@@ -250,6 +250,63 @@ class 翻译测试(unittest.TestCase):
         self.assertEqual(zhc.VERSION, data["version"])
 
 
+class 诊断测试(unittest.TestCase):
+    def test_缺分号在两种引号下都有中文和上下文(self):
+        import contextlib
+        import io
+
+        for left, right in [("'", "'"), ("‘", "’")]:
+            with self.subTest(left=left):
+                raw = f"expected {left},{right} or {left};{right} before {left}printf{right}"
+                stderr = "prog.c:6:5: error: " + raw
+                [item] = zhc.parse_diagnostics(stderr)
+                self.assertIn("少了一个分号", item["message"])
+                self.assertEqual((item["line"], item["column"], item["raw"]), (6, 5, raw))
+                out = io.StringIO()
+                with contextlib.redirect_stderr(out):
+                    zhc._print_diagnostics(stderr, True, "\n" * 4 + "整数 a = 1\n打印();")
+                self.assertIn("上一行 > 整数 a = 1", out.getvalue())
+                self.assertIn("编译器原文：" + raw, out.getvalue())
+
+    def test_未知报错保留原始引号(self):
+        text = "unrecognized example ‘苹果’"
+        [item] = zhc.parse_diagnostics("prog.c:2:3: error: " + text)
+        self.assertEqual((item["message"], item["raw"]), (text, text))
+
+    def test_旧编译器高位字节提示不误判其他字符(self):
+        for byte in (r"stray '\346' in program", r"stray ‘\xE8’ in program"):
+            message = zhc._translate_message(byte)
+            self.assertIn("GCC 10", message or "")
+            self.assertIn("编码", message or "")
+        self.assertIsNone(zhc._translate_message("stray '@' in program"))
+        self.assertIsNone(zhc._translate_message(r"stray '\012' in program"))
+        self.assertIn("反斜杠", zhc._translate_message(r"stray '\' in program"))
+
+    def test_中文库名声明(self):
+        for src in ("整数 时间 = 1;", "int /* 注释 */ 输出;", "字符 * 输入[3];", "空 f(整数 时间) {}"):
+            with self.subTest(src=src), self.assertRaisesRegex(zhc.中文C错误, "库函数名"):
+                zhc.translate(src)
+        self.assertIn("time(0)", zhc.translate("整数 主函数(){返回 时间(0);}"))
+        self.assertEqual(zhc.translate("整数 时间戳 = 1;"), "int 时间戳 = 1;")
+        self.assertIn("sizeof(int) * time(0)", zhc.translate("求大小(整数) * 时间(0)"))
+        self.assertIn("#define DECL int time", zhc.translate("#定义 DECL 整数 时间"))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "在 Linux CI 对真实 GCC 验证两种 locale")
+    def test_真实gcc两种locale均给出中文提示(self):
+        import subprocess
+
+        root = pathlib.Path(__file__).resolve().parents[1]
+        for name in ("C", "C.UTF-8"):
+            with self.subTest(locale=name):
+                env = dict(os.environ, LC_ALL=name, LANGUAGE="", PYTHONUTF8="1")
+                subprocess.run([sys.executable, "-c", "import locale;locale.setlocale(locale.LC_ALL, '')"], env=env, check=True)
+                p = subprocess.run([sys.executable, "zhc.py", "tests/错误-少分号.zhc", "--运行", "--无缓存"],
+                                   cwd=root, env=env, capture_output=True, text=True, encoding="utf-8")
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("第 6 行：这里少了一个分号", p.stderr)
+                self.assertIn("上一行 > 整数 a = 1", p.stderr)
+
+
 class 读取测试(unittest.TestCase):
     def _临时文件(self, data: bytes) -> str:
         handle, path = tempfile.mkstemp(suffix=".zhc")

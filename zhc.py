@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""中文 C（zhc）0.6.8 —— 词法翻译器
+"""中文 C（zhc）0.6.9 —— 词法翻译器
 
 把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
 中英可以混写，翻译结果直接交给 gcc / clang。
@@ -22,7 +22,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.6.8"
+VERSION = "0.6.9"
 CACHE_VERSION = "3"
 CACHE_LIMIT = 200
 COMPILE_FLAGS = [
@@ -88,7 +88,10 @@ KEYWORDS: dict[str, str] = {
     "跳转": "goto",
     # 程序入口
     "主函数": "main",
-    # 常用库（保留字）
+}
+
+# 中文库函数名是词法别名，普通变量声明不应悄悄变成英文库函数名。
+LIBRARY_FUNCTIONS = {
     "输出": "printf",
     "输出行": "puts",
     "输入": "scanf",
@@ -108,11 +111,14 @@ KEYWORDS: dict[str, str] = {
     "随机数": "rand",
     "设置随机种子": "srand",
     "时间": "time",
-    "空指针": "NULL",
     "打开文件": "fopen",
     "关闭文件": "fclose",
 }
 
+KEYWORDS.update(LIBRARY_FUNCTIONS)
+KEYWORDS["空指针"] = "NULL"
+_SCALAR_TYPES = set("int char float double void bool _Bool long short signed unsigned".split())
+_QUALIFIERS = {"const", "volatile", "restrict"}
 # 同一关键字的不同中文写法
 ALIASES: dict[str, str] = {
     "小数": "单精度",
@@ -447,17 +453,41 @@ def _translate_directive(source: str, start: int) -> tuple[str, int]:
     return text, i
 
 
+def _declarator_ends_here(source: str, pos: int) -> bool:
+    # 仅检查清晰的简单声明；逐个跳过注释，不跨过后续代码去寻找标点。
+    while pos < len(source):
+        if source[pos].isspace():
+            pos += 1
+        elif source.startswith("/*", pos):
+            end = source.find("*/", pos + 2)
+            if end < 0:
+                return False
+            pos = end + 2
+        elif source.startswith("//", pos):
+            pos = source.find("\n", pos + 2)
+            if pos < 0:
+                return False
+        else:
+            return source[pos] in "=;,[)"
+    return False
+
+
 def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str:
     """把中文 C 源码翻译成标准 C 源码。"""
     source = normalize_fullwidth(source)
     out: list[str] = []
     i, limit = 0, len(source)
     line_start = True
+    in_directive = False
+    after_type = False
 
     while i < limit:
         ch = source[i]
 
         if ch == "\n":
+            if in_directive and not source.endswith(("\\", "\\\r"), 0, i):
+                in_directive = False
+                after_type = False
             out.append(ch)
             i += 1
             line_start = True
@@ -487,6 +517,7 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
             continue
 
         if ch in "\"'":
+            after_type = False
             end = _scan_quoted(source, i, ch)
             out.append(source[i:end])
             i = end
@@ -494,6 +525,8 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
             continue
 
         if ch == "#" and line_start:
+            in_directive = True
+            after_type = False
             text, i = _translate_directive(source, i)
             out.append(text)
             line_start = False
@@ -505,6 +538,11 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
                 end += 1
             word = source[i:end]
 
+            if (after_type and not in_directive and word in LIBRARY_FUNCTIONS
+                    and _declarator_ends_here(source, end)):
+                raise 中文C错误(f"「{word}」是库函数名（{LIBRARY_FUNCTIONS[word]}），请给变量换个名字", source, i)
+            c_word = KEYWORDS.get(word, word)
+            after_type = (c_word.split()[-1] in _SCALAR_TYPES or (after_type and c_word in _QUALIFIERS))
             if word in KEYWORDS:
                 out.append(KEYWORDS[word])
             else:
@@ -525,6 +563,7 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
             line_start = False
             continue
 
+        after_type = after_type and ch == "*"
         out.append(ch)
         i += 1
         line_start = False
@@ -555,6 +594,8 @@ DIAGNOSTIC_RULES: list[tuple[str, str]] = [
     (r"too few arguments to function", "函数调用时给的参数比定义的少"),
     (r"too many arguments to function", "函数调用时给的参数比定义的多"),
     (r"redefinition of '([^']+)'", "「\\1」被重复定义了"),
+    (r"stray '\\(?:[23][0-7]{2}|x[89a-fA-F][0-9a-fA-F])' in program",
+     "编译器不接受这个非 ASCII 字节：请检查源码编码；若使用中文标识符，请使用 GCC 10 或更高版本"),
     (r"stray '\\' in program", "多了一个反斜杠「\\」"),
     (r"lvalue required", "赋值号左边必须是一个能存东西的变量"),
     (r"expected expression before", "这里缺一个值或表达式"),
@@ -587,7 +628,12 @@ def _hidden_window() -> dict:
     return {}
 
 
+_GCC_QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
+
+
 def _translate_message(message: str) -> str | None:
+    # 只规范化匹配用的副本；未知报错、--详细 和结构化 raw 保留原文。
+    message = message.translate(_GCC_QUOTES)
     for pattern, chinese in DIAGNOSTIC_RULES:
         match = re.search(pattern, message)
         if not match:

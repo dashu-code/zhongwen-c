@@ -15,20 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
 
 
-def grammar_env() -> dict | None:
-    env = os.environ.copy()
-    candidates = [
-        env.get("NODE_PATH"),
-        str(Path(env.get("TEMP", ".")) / "zhc-grammar" / "node_modules"),
-        str(ROOT / "vscode-zhc" / "node_modules"),
-    ]
-    for candidate in candidates:
-        if candidate and (Path(candidate) / "vscode-textmate").is_dir():
-            env["NODE_PATH"] = candidate
-            return env
-    return None
-
-
 SUITES = [
     ("单元测试", [PYTHON, "tests/test_zhc.py"], None),
     ("复盘用例", [PYTHON, "tools/复盘检查.py"], None),
@@ -42,7 +28,7 @@ SUITES = [
     ("后台运行", ["node", "vscode-zhc/test-runner.js"], None),
     ("全角输入", ["node", "tools/测试全角输入.js"], None),
     ("多根工作区", ["node", "tools/测试多根工作区.js"], None),
-    ("语法 tokenize", ["node", "vscode-zhc/test-grammar.js"], "grammar"),
+    ("语法 tokenize", ["node", "vscode-zhc/test-grammar.js"], None),
 ]
 
 
@@ -57,13 +43,6 @@ def main() -> int:
             continue
 
         env = os.environ.copy()
-        if marker == "grammar":
-            env = grammar_env()
-            if env is None:
-                print(f"跳过  {name}（没装 vscode-textmate / vscode-oniguruma）")
-                skipped += 1
-                continue
-
         started = time.perf_counter()
         try:
             result = subprocess.run(
