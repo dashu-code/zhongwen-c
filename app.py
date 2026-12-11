@@ -8,6 +8,7 @@ import html
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 import traceback
@@ -221,6 +222,18 @@ def render_markdown(text: str) -> str:
 # HTTP
 # ---------------------------------------------------------------------------
 
+class DesktopServer(ThreadingHTTPServer):
+    def __init__(self, port: int = 0):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.origin = f"http://127.0.0.1:{self.server_port}"
+        self.session_token = secrets.token_urlsafe(32)
+
+    @property
+    def launch_url(self) -> str:
+        # Fragment 不会随 HTTP 请求或 Referer 发送，也不得写入日志。
+        return f"{self.origin}/#session={self.session_token}"
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ZhongwenC/1.0"
 
@@ -232,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(body)
 
@@ -271,13 +286,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:
+        if self.path not in ("/api/run", "/api/quit"):
+            self._send(404, b"not found", "text/plain")
+            return
+        token = self.headers.get("X-ZHC-Session", "")
+        if (self.headers.get("Host") != self.server.origin.removeprefix("http://")
+                or self.headers.get("Origin") != self.server.origin
+                or not token.isascii()
+                or not secrets.compare_digest(token, self.server.session_token)):
+            self._json({"ok": False, "stage": "请求", "message": "会话无效，请从启动器重新打开页面。"}, 403)
+            return
         if self.path == "/api/quit":
             self._json({"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
-            return
-
-        if self.path != "/api/run":
-            self._send(404, b"not found", "text/plain")
             return
 
         try:
@@ -294,7 +315,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": False, "stage": "请求", "message": "请求格式不对"}, 400)
             return
 
-        code = str(payload.get("code", ""))
+        if not isinstance(payload, dict) or not isinstance(payload.get("code"), str):
+            self._json({"ok": False, "stage": "请求", "message": "缺少程序文本"}, 400)
+            return
+        code = payload["code"]
         stdin_text = payload.get("input")
         if not isinstance(stdin_text, str):
             stdin_text = ""
@@ -324,18 +348,17 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+        server = DesktopServer(args.port)
     except OSError as error:
         log(f"端口绑定失败：{error}")
         notify(f"启动失败：端口被占用或没有权限。\n{error}")
         return 1
 
-    port = server.server_address[1]
-    url = f"http://127.0.0.1:{port}/"
-    log(f"启动 {url}")
-
-    if not args.no_browser:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    log(f"启动 {server.origin}/")
+    if args.no_browser:
+        print(server.launch_url, flush=True)
+    else:
+        threading.Timer(0.4, lambda: webbrowser.open(server.launch_url)).start()
 
     try:
         server.serve_forever()

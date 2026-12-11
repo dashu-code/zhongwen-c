@@ -38,6 +38,7 @@ SUITES = [
     ("汇编对照", [PYTHON, "tests/对照汇编.py"], None),
     ("补全数据", ["node", "vscode-zhc/test-data.js"], None),
     ("补全与悬停", ["node", "vscode-zhc/test-completion.js"], None),
+    ("桌面界面与会话", [PYTHON, "tools/测试界面.py"], None),
     ("后台运行", ["node", "vscode-zhc/test-runner.js"], None),
     ("全角输入", ["node", "tools/测试全角输入.js"], None),
     ("多根工作区", ["node", "tools/测试多根工作区.js"], None),

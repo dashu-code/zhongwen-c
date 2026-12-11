@@ -8,7 +8,7 @@ const installed = path.join(
   process.env.USERPROFILE,
   ".vscode",
   "extensions",
-  "zhongwen-code.zhc-0.6.6"
+  `zhongwen-code.zhc-${require("../vscode-zhc/package.json").version}`
 );
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "zhc-no-script-"));
 const file = path.join(workspace, "测试.zhc");

@@ -23,7 +23,7 @@ const editor = {
     languageId: "zhc",
     isUntitled: false,
     uri: { scheme: "file", fsPath: file },
-    getText: () => "",
+    getText: () => "＃包含《输入输出。头文件》\n整数 主函数（）｛输出（『ab』）；｝",
     save: async () => true,
   },
 };
@@ -59,7 +59,7 @@ const mockVscode = {
       { uri: { fsPath: projectRoot } },
     ],
     getConfiguration: () => ({ get: (key, fallback) => fallback }),
-    applyEdit: () => Promise.resolve(true),
+    applyEdit: () => { throw new Error("运行或翻译不能改写原稿"); },
     openTextDocument: () => Promise.resolve({}),
   },
   window: {
@@ -89,7 +89,7 @@ const mockRunner = {
     captured.options = options;
     return { ok: true, code: 0, stdout: "ok", stderr: "", duration: 1 };
   },
-  translateFile: async () => ({ ok: true, stdout: "", stderr: "" }),
+  translateFile: async (target) => { captured.translated = target; return { ok: true, stdout: "", stderr: "" }; },
 };
 
 const originalLoad = Module._load;
@@ -108,6 +108,8 @@ extension.activate({
 
 (async () => {
   await commands["zhc.run"]();
+  await commands["zhc.translate"]();
+  if (captured.file !== file || captured.translated !== file) throw new Error("没有使用原稿");
   const expectedScript = path.join(projectRoot, "zhc.py");
   console.log("解析到的 zhc.py:", captured.script);
   console.log("运行目录:", captured.options && captured.options.cwd);

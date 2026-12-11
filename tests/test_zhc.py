@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import os
 import pathlib
-import shutil
 import sys
 import tempfile
-import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -273,35 +272,35 @@ class 读取测试(unittest.TestCase):
 class 编译测试(unittest.TestCase):
     def test_缓存键随源码变化(self):
         self.assertNotEqual(
-            zhc._cache_key("int a;", "gcc"),
-            zhc._cache_key("int b;", "gcc"),
+            zhc._cache_key(b"int a;", "gcc"),
+            zhc._cache_key(b"int b;", "gcc"),
         )
 
     def test_编译缓存命中(self):
-        compiler = zhc._find_compiler()
-        if not compiler:
-            self.skipTest("没有 gcc")
-        source = f"int main(){{return 0;}} // {time.time_ns()}"
-        first_exe, first_dir, first_err, _, first_cached = zhc._compile_program(
-            source, compiler, True
-        )
-        self.assertIsNotNone(first_exe, first_err)
-        self.assertFalse(first_cached)
-        try:
-            second_exe, second_dir, second_err, _, second_cached = zhc._compile_program(
-                source, compiler, True
-            )
-            self.assertIsNotNone(second_exe, second_err)
-            self.assertTrue(second_cached)
-            self.assertTrue(os.path.isfile(second_exe))
-            self.assertEqual(
-                zhc._cache_path(zhc._cache_key(source, compiler)),
-                second_exe,
-            )
-        finally:
-            for folder in (first_dir, second_dir):
-                if folder:
-                    shutil.rmtree(folder, ignore_errors=True)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(zhc, "CACHE_DIR", folder):
+            source = "int main(){return 0;}"
+            first = zhc.run_source(source)
+            second = zhc.run_source(source)
+            self.assertTrue(first["ok"], first["message"])
+            self.assertFalse(first["cached"])
+            self.assertTrue(second["cached"])
+            self.assertEqual(second["returncode"], 0)
+
+    def test_嵌套头文件改变或删除时不能命中旧缓存(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "outer.h").write_text('#include "value.h"', encoding="utf-8")
+            header = root / "value.h"
+            source = '#include <outer.h>\nint main(){return VALUE;}'
+            with mock.patch.dict(os.environ, CPATH=tmp), mock.patch.object(zhc, "CACHE_DIR", str(root / "cache")):
+                for value in (1, 2):
+                    header.write_text(f"#define VALUE {value}", encoding="utf-8")
+                    result = zhc.run_source(source)
+                    self.assertFalse(result["cached"])
+                    self.assertEqual(result["returncode"], value, result["message"])
+                self.assertTrue(zhc.run_source(source)["cached"])
+                header.unlink()
+                self.assertEqual(zhc.run_source(source)["stage"], "编译")
 
     def test_没有编译器时给中文提示(self):
         from unittest import mock

@@ -1,10 +1,14 @@
 // 后台调用 zhc.py：不打开终端、不弹黑框，输出交给扩展显示。
 const { execFile } = require("child_process");
 
+const fs = require("fs");
+
 const DEFAULT_PYTHONS = ["py -3", "python", "python3"];
 
 function parseCommand(command) {
-  return String(command).trim().split(/\s+/).filter(Boolean);
+  const text = String(command).trim();
+  if (fs.existsSync(text)) return [text]; // 允许带空格的解释器绝对路径
+  return (text.match(/"[^"]+"|[^\s"]+/g) || []).map((part) => part.replace(/^"|"$/g, ""));
 }
 
 function execFileAsync(command, args, options = {}) {
@@ -38,15 +42,19 @@ async function execWithPython(args, options = {}) {
     if (!parts.length) {
       continue;
     }
+    // 先探测解释器；启动器存在但没有 Python，与用户程序非零退出是两回事。
+    const probe = await execFileAsync(parts[0], [...parts.slice(1), "-c",
+      "import sys; print('zhc-python-ok' if sys.version_info >= (3, 10) else '')"],
+      { cwd: options.cwd, timeout: 5000 });
+    if (probe.error || probe.stdout.trim() !== "zhc-python-ok") {
+      lastError = probe.error;
+      continue;
+    }
     const result = await execFileAsync(
       parts[0],
       [...parts.slice(1), ...args],
       { cwd: options.cwd }
     );
-    if (result.error && result.error.code === "ENOENT") {
-      lastError = result.error;
-      continue;
-    }
     return { ...result, command: candidate };
   }
 

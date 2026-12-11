@@ -26,7 +26,7 @@ Open VSX 是 Cursor、VSCodium 等编辑器使用的扩展市场，和 VS Code M
 
 ```bash
 npx ovsx create-namespace zhongwen-code -p <token>
-npx ovsx publish dist/zhc-0.6.6.vsix -p <token>
+npx ovsx publish dist/zhc-0.6.7.vsix -p <token>
 ```
 
 ## 之后改成 Trusted Publishing（可选）
@@ -52,7 +52,7 @@ npx ovsx publish dist/zhc-0.6.6.vsix -p <token>
 ## 注意
 
 - 命名空间必须和 `vscode-zhc/package.json` 的 `publisher` 一致：`zhongwen-code`。
-- 第一次发布会把当前版本号（例如 `0.6.6`）发上去；之后每次发版先 bump 版本，再运行工作流。
+- 第一次发布会把当前版本号（例如 `0.6.7`）发上去；之后每次发版先 bump 版本，再运行工作流。
 - Open VSX 的 Trusted Publishing 目前只支持 GitHub Actions。
 
 

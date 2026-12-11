@@ -50,7 +50,7 @@ Module._load = function (request) {
 };
 
 const extension = require(path.join(__dirname, "..", "vscode-zhc", "extension.js"));
-const { onTypeFormatting, insideStringOrComment, needsInput, toAscii } = extension._test;
+const { onTypeFormatting, insideStringOrComment, needsInput } = extension._test;
 
 function document(text) {
   return {
@@ -105,15 +105,14 @@ if (needsInput('// 输入（“%d”，&a）；')) {
 if (needsInput('输出（“输入（”）；')) {
   throw new Error("字符串里的输入被误判");
 }
-if (toAscii('输入（“%d”，&a）；') !== '输入("%d",&a);') {
-  throw new Error("整篇转换没有处理全角括号/引号");
+expectEdit("双层角引号是字符串", "输出『』", 3, '""');
+if (needsInput('输出(＂输入(＂);') || needsInput('输出(『甲『乙』输入(』);')) {
+  throw new Error("字符串中的输入不应弹框");
 }
-if (toAscii('输出（“你好，世界！”）；') !== '输出("你好，世界！");') {
-  throw new Error("整篇转换改坏了字符串里的中文标点");
-}
-if (!toAscii('＃包含 ＜输入输出文件＞').startsWith("#包含 <")) {
-  throw new Error("整篇转换没有处理全角预处理行");
-}
+expectEdit("半角头文件开括号配半角闭括号", "#包含 <数学》", 8, ">");
+const header = "#包含 <输入输出。头文件>";
+expectNoEdit("头文件内的句号", header, header.indexOf("。") + 1);
+if (!needsInput("ｓｃａｎｆ　（")) throw new Error("没有识别粘贴的全角输入");
 
 console.log("全角输入规则检查通过");
 

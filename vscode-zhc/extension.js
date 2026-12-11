@@ -232,127 +232,44 @@ function activeEditor() {
   return editor;
 }
 
+// 两个编辑器功能共用引号/注释边界；不改动文本。-1 表示直到文末仍未结束。
+const QUOTES = new Map([
+  ['"', ['"']], ["'", ["'"]], ["＂", ["＂"]], ["＇", ["＇"]],
+  ["‘", ["’"]], ["“", ["”", true]], ["「", ["」", true]], ["『", ["』", true]],
+]);
+function protectedEnd(text, i) {
+  const pair = text.slice(i, i + 2);
+  if (pair === "//" || pair === "／／") return text.indexOf("\n", i + 2);
+  if (pair === "/*" || pair === "／＊") {
+    const end = text.indexOf(pair === "/*" ? "*/" : "＊／", i + 2);
+    return end < 0 ? -1 : end + 2;
+  }
+  const open = text[i];
+  if (!QUOTES.has(open)) return 0;
+  const [close, nested] = QUOTES.get(open);
+  let depth = 1;
+  for (let j = i + 1; j < text.length; j++) {
+    if (text[j] === "\\") j++;
+    else if (nested && text[j] === open) depth++;
+    else if (text[j] === close && --depth === 0) return j + 1;
+  }
+  return -1;
+}
+
 function needsInput(source) {
   const inputFunctions = new Set(["输入", "读入", "scanf", "getchar", "fgets", "gets"]);
-  let i = 0;
-  let quote = null;
-  let depth = 0;
-  let lineComment = false;
-  let blockComment = false;
-
-  while (i < source.length) {
-    const ch = source[i];
-
-    if (lineComment) {
-      if (ch === "\n") {
-        lineComment = false;
-      }
-      i += 1;
-      continue;
-    }
-    if (blockComment) {
-      if (source.startsWith("*/", i) || source.startsWith("＊／", i)) {
-        blockComment = false;
-        i += 2;
-      } else {
-        i += 1;
-      }
-      continue;
-    }
-    if (quote) {
-      if (ch === "\\" && i + 1 < source.length) {
-        i += 2;
-        continue;
-      }
-      if (quote === "”") {
-        if (ch === "“") {
-          depth += 1;
-          i += 1;
-          continue;
-        }
-        if (ch === "”") {
-          if (depth > 0) {
-            depth -= 1;
-          } else {
-            quote = null;
-          }
-          i += 1;
-          continue;
-        }
-        if (ch === '"') {
-          quote = null;
-          i += 1;
-          continue;
-        }
-      } else if (quote === "’") {
-        if (ch === "’" || ch === "'") {
-          quote = null;
-          i += 1;
-          continue;
-        }
-      } else if (ch === quote) {
-        quote = null;
-        i += 1;
-        continue;
-      }
-      i += 1;
-      continue;
-    }
-
-    if (source.startsWith("//", i) || source.startsWith("／／", i)) {
-      lineComment = true;
-      i += 2;
-      continue;
-    }
-    if (source.startsWith("/*", i) || source.startsWith("／＊", i)) {
-      blockComment = true;
-      i += 2;
-      continue;
-    }
-    if (ch === '"' || ch === "“") {
-      quote = ch === '"' ? '"' : "”";
-      depth = 0;
-      i += 1;
-      continue;
-    }
-    if (ch === "'" || ch === "‘") {
-      quote = ch === "'" ? "'" : "’";
-      i += 1;
-      continue;
-    }
-    if (ch === "「") {
-      quote = "」";
-      i += 1;
-      continue;
-    }
-    if (ch === "『") {
-      quote = "』";
-      i += 1;
-      continue;
-    }
-
-    if (/[\p{L}\p{N}_]/u.test(ch)) {
+  for (let i = 0; i < source.length;) {
+    const protectedTo = protectedEnd(source, i);
+    if (protectedTo < 0) return false;
+    if (protectedTo) { i = protectedTo; continue; }
+    if (/[\p{L}\p{N}_]/u.test(source[i])) {
       let end = i + 1;
-      while (end < source.length && /[\p{L}\p{N}_]/u.test(source[end])) {
-        end += 1;
-      }
-      const word = source.slice(i, end);
-      if (inputFunctions.has(word)) {
-        let j = end;
-        while (j < source.length && /[ \t]/.test(source[j])) {
-          j += 1;
-        }
-        if (source[j] === "(" || source[j] === "（") {
-          return true;
-        }
-      }
+      while (end < source.length && /[\p{L}\p{N}_]/u.test(source[end])) end++;
+      const word = source.slice(i, end).replace(/[ａ-ｚＡ-Ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+      if (inputFunctions.has(word) && /^\s*[(（]/u.test(source.slice(end))) return true;
       i = end;
-      continue;
-    }
-
-    i += 1;
+    } else i++;
   }
-
   return false;
 }
 
@@ -363,7 +280,7 @@ const TO_ASCII = {
   "＝": "=", "＋": "+", "－": "-", "＊": "*", "／": "/",
   "％": "%", "！": "!", "＆": "&", "｜": "|", "＾": "^",
   "～": "~", "？": "?", "＃": "#", "“": '"', "”": '"',
-  "‘": "'", "’": "'", "「": '"', "」": '"', "『": "'", "』": "'",
+  "‘": "'", "’": "'", "「": '"', "」": '"', "『": '"', "』": '"',
 };
 const PAIR_CLOSE = {
   "（": "）", "｛": "｝", "【": "】", "“": "”", "‘": "’",
@@ -371,7 +288,7 @@ const PAIR_CLOSE = {
 };
 const PAIR_CLOSE_ASCII = {
   "（": ")", "｛": "}", "【": "]", "“": '"', "‘": "'",
-  "〈": ">", "《": ">", "「": '"', "『": "'",
+  "〈": ">", "《": ">", "「": '"', "『": '"',
 };
 const PAIR_OPEN = {
   "）": "（", "｝": "｛", "】": "【", "”": "“", "’": "‘",
@@ -387,106 +304,12 @@ for (let i = 0; i < 26; i += 1) {
 const ON_TYPE_TRIGGERS = Object.keys(TO_ASCII);
 
 function insideStringOrComment(text) {
-  let i = 0;
-  let quote = null;
-  let depth = 0;
-  let line = false;
-  let block = false;
-
-  while (i < text.length) {
-    const ch = text[i];
-
-    if (line) {
-      if (ch === "\n") {
-        line = false;
-      }
-      i += 1;
-      continue;
-    }
-    if (block) {
-      if (text.startsWith("*/", i) || text.startsWith("＊／", i)) {
-        block = false;
-        i += 2;
-      } else {
-        i += 1;
-      }
-      continue;
-    }
-    if (quote) {
-      if (ch === "\\" && i + 1 < text.length) {
-        i += 2;
-        continue;
-      }
-      if (quote === "”") {
-        if (ch === "“") {
-          depth += 1;
-          i += 1;
-          continue;
-        }
-        if (ch === "”") {
-          if (depth > 0) {
-            depth -= 1;
-          } else {
-            quote = null;
-          }
-          i += 1;
-          continue;
-        }
-        if (ch === '"') {
-          quote = null;
-          i += 1;
-          continue;
-        }
-      } else if (quote === "’") {
-        if (ch === "’" || ch === "'") {
-          quote = null;
-          i += 1;
-          continue;
-        }
-      } else if (ch === quote) {
-        quote = null;
-        i += 1;
-        continue;
-      }
-      i += 1;
-      continue;
-    }
-
-    if (text.startsWith("//", i) || text.startsWith("／／", i)) {
-      line = true;
-      i += 2;
-      continue;
-    }
-    if (text.startsWith("/*", i) || text.startsWith("／＊", i)) {
-      block = true;
-      i += 2;
-      continue;
-    }
-    if (ch === '"' || ch === "“") {
-      quote = ch === '"' ? '"' : "”";
-      depth = 0;
-      i += 1;
-      continue;
-    }
-    if (ch === "'" || ch === "‘") {
-      quote = ch === "'" ? "'" : "’";
-      i += 1;
-      continue;
-    }
-    if (ch === "「") {
-      quote = "」";
-      i += 1;
-      continue;
-    }
-    if (ch === "『") {
-      quote = "』";
-      i += 1;
-      continue;
-    }
-    i += 1;
+  for (let i = 0; i < text.length;) {
+    const end = protectedEnd(text, i);
+    if (end < 0) return true;
+    i = end || i + 1;
   }
-
-  return Boolean(quote || line || block);
+  return false;
 }
 
 function onTypeFormatting(document, position) {
@@ -503,7 +326,11 @@ function onTypeFormatting(document, position) {
   if (!(typed in TO_ASCII)) {
     return [];
   }
-  if (insideStringOrComment(text.slice(0, startOffset))) {
+  const before = text.slice(0, startOffset);
+  // 头文件名中的「。」是别名的一部分，不是分号。
+  const line = before.slice(before.lastIndexOf("\n") + 1);
+  const header = /^\s*[＃#]\s*(?:包含|include)\s*([<＜《〈])[^>＞》〉]*$/u.exec(line);
+  if (insideStringOrComment(before) || (header && !(header[1] === "<" && TO_ASCII[typed] === ">"))) {
     return [];
   }
 
@@ -543,183 +370,6 @@ function onTypeFormatting(document, position) {
       TO_ASCII[typed]
     ),
   ];
-}
-
-function toAscii(text) {
-  const out = [];
-  let i = 0;
-  let quote = null;
-  let depth = 0;
-  let lineComment = false;
-  let blockComment = false;
-
-  while (i < text.length) {
-    const ch = text[i];
-
-    if (lineComment) {
-      out.push(ch);
-      if (ch === "\n") {
-        lineComment = false;
-      }
-      i += 1;
-      continue;
-    }
-    if (blockComment) {
-      if (text.startsWith("＊／", i) || text.startsWith("*/", i)) {
-        out.push("*/");
-        blockComment = false;
-        i += 2;
-      } else {
-        out.push(ch);
-        i += 1;
-      }
-      continue;
-    }
-    if (quote) {
-      if (ch === "\\" && i + 1 < text.length) {
-        out.push(ch, text[i + 1]);
-        i += 2;
-        continue;
-      }
-      if (quote === "”") {
-        if (ch === "“") {
-          depth += 1;
-          out.push(ch);
-          i += 1;
-          continue;
-        }
-        if (ch === "”") {
-          if (depth > 0) {
-            depth -= 1;
-            out.push(ch);
-          } else {
-            out.push('"');
-            quote = null;
-          }
-          i += 1;
-          continue;
-        }
-        if (ch === '"') {
-          out.push('"');
-          quote = null;
-          i += 1;
-          continue;
-        }
-      } else if (quote === "’") {
-        if (ch === "’" || ch === "'") {
-          out.push("'");
-          quote = null;
-          i += 1;
-          continue;
-        }
-      } else if (quote === "」" || quote === "』") {
-        if (ch === quote) {
-          out.push(quote === "」" ? '"' : "'");
-          quote = null;
-          i += 1;
-          continue;
-        }
-      } else if (ch === quote) {
-        out.push(quote);
-        quote = null;
-        i += 1;
-        continue;
-      }
-      out.push(ch);
-      i += 1;
-      continue;
-    }
-
-    if (text.startsWith("／／", i) || text.startsWith("//", i)) {
-      out.push("//");
-      lineComment = true;
-      i += 2;
-      continue;
-    }
-    if (text.startsWith("／＊", i) || text.startsWith("/*", i)) {
-      out.push("/*");
-      blockComment = true;
-      i += 2;
-      continue;
-    }
-    if (ch === "“") {
-      out.push('"');
-      quote = "”";
-      depth = 0;
-      i += 1;
-      continue;
-    }
-    if (ch === "”" || ch === '"') {
-      out.push('"');
-      quote = '"';
-      i += 1;
-      continue;
-    }
-    if (ch === "‘") {
-      out.push("'");
-      quote = "’";
-      i += 1;
-      continue;
-    }
-    if (ch === "’" || ch === "'") {
-      out.push("'");
-      quote = "'";
-      i += 1;
-      continue;
-    }
-    if (ch === "「") {
-      out.push('"');
-      quote = "」";
-      i += 1;
-      continue;
-    }
-    if (ch === "」") {
-      out.push('"');
-      quote = '"';
-      i += 1;
-      continue;
-    }
-    if (ch === "『") {
-      out.push("'");
-      quote = "』";
-      i += 1;
-      continue;
-    }
-    if (ch === "』") {
-      out.push("'");
-      quote = "'";
-      i += 1;
-      continue;
-    }
-
-    out.push(TO_ASCII[ch] || ch);
-    i += 1;
-  }
-
-  return out.join("");
-}
-
-async function normalizeDocument(editor) {
-  const original = editor.document.getText();
-  const converted = toAscii(original);
-  if (converted === original) {
-    return false;
-  }
-  const edit = new vscode.WorkspaceEdit();
-  edit.replace(
-    editor.document.uri,
-    new vscode.Range(
-      editor.document.positionAt(0),
-      editor.document.positionAt(original.length)
-    ),
-    converted
-  );
-  const applied = await vscode.workspace.applyEdit(edit);
-  if (!applied) {
-    return false;
-  }
-  await editor.document.save();
-  return true;
 }
 
 function getOutput() {
@@ -771,8 +421,7 @@ async function runCurrentFile(context) {
     return;
   }
 
-  await editor.document.save();
-  const normalized = await normalizeDocument(editor);
+  if (!(await editor.document.save())) return;
   const file = editor.document.uri.fsPath;
 
   let stdinText;
@@ -791,9 +440,6 @@ async function runCurrentFile(context) {
   channel.clear();
   channel.show(true);
   channel.appendLine("▶ 运行 " + path.basename(file));
-  if (normalized) {
-    channel.appendLine("（已自动把代码区的全角语法转成英文）");
-  }
 
   const script = resolveScript(context);
   if (!fs.existsSync(script)) {
@@ -834,8 +480,7 @@ async function translateCurrentFile(context) {
     return;
   }
 
-  await editor.document.save();
-  await normalizeDocument(editor);
+  if (!(await editor.document.save())) return;
   const file = editor.document.uri.fsPath;
   const script = resolveScript(context);
   if (!fs.existsSync(script)) {
@@ -944,5 +589,5 @@ function deactivate() {
 module.exports = {
   activate,
   deactivate,
-  _test: { onTypeFormatting, insideStringOrComment, needsInput, toAscii },
+  _test: { onTypeFormatting, insideStringOrComment, needsInput },
 };

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""中文 C（zhc）0.6.5 —— 词法翻译器
+"""中文 C（zhc）0.6.7 —— 词法翻译器
 
 把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
 中英可以混写，翻译结果直接交给 gcc / clang。
@@ -22,15 +22,16 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.6.6"
-CACHE_VERSION = "2"
+VERSION = "0.6.7"
+CACHE_VERSION = "3"
 CACHE_LIMIT = 200
 COMPILE_FLAGS = [
     "-pipe", "-std=c11", "-Wall", "-Wextra",
     "-fdiagnostics-color=never",
     "-finput-charset=UTF-8", "-fexec-charset=UTF-8",
 ]
-CACHE_DIR = os.path.join(tempfile.gettempdir(), "zhc-cache")
+_user_cache = (os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_CACHE_HOME"))
+CACHE_DIR = os.path.join(_user_cache or os.path.expanduser("~/.cache"), "zhc", "compiled")
 
 # ---------------------------------------------------------------------------
 # 词表
@@ -698,15 +699,16 @@ def _needs_input(source: str) -> bool:
     return False
 
 
-def _cache_key(c_source: str, compiler: str) -> str:
+def _cache_key(preprocessed: bytes, compiler: str) -> str:
     try:
         stamp = str(os.path.getmtime(compiler))
     except OSError:
         stamp = ""
     digest = hashlib.sha256()
-    for part in (CACHE_VERSION, compiler, stamp, *COMPILE_FLAGS, "-lm", c_source):
+    for part in (CACHE_VERSION, compiler, stamp, *COMPILE_FLAGS, "-lm", os.environ.get("LIBRARY_PATH", "")):
         digest.update(part.encode("utf-8"))
         digest.update(b"\0")
+    digest.update(preprocessed)
     return digest.hexdigest()[:40]
 
 
@@ -727,7 +729,7 @@ def _cache_lookup(key: str) -> str | None:
 
 def _prune_cache() -> None:
     try:
-        entries = [entry for entry in os.scandir(CACHE_DIR) if entry.is_file()]
+        entries = [entry for entry in os.scandir(CACHE_DIR) if entry.is_file() and not entry.name.endswith(".tmp")]
         if len(entries) <= CACHE_LIMIT:
             return
         entries.sort(key=lambda entry: entry.stat().st_mtime, reverse=True)
@@ -742,45 +744,58 @@ def _prune_cache() -> None:
 
 def _cache_store(key: str, exe_path: str) -> None:
     try:
-        os.makedirs(CACHE_DIR, exist_ok=True)
+        os.makedirs(CACHE_DIR, mode=0o700, exist_ok=True)
         destination = _cache_path(key)
-        temporary = destination + ".tmp"
-        shutil.copy2(exe_path, temporary)
-        os.replace(temporary, destination)
+        fd, temporary = tempfile.mkstemp(dir=CACHE_DIR, suffix=".tmp")
+        os.close(fd)
+        try:
+            shutil.copy2(exe_path, temporary)
+            os.replace(temporary, destination)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
         _prune_cache()
     except OSError:
         pass
 
 
 def _compile_program(
-    c_source: str, compiler: str, use_cache: bool = True
+    c_source: str, compiler: str, use_cache: bool = True, source_dir: str | None = None
 ) -> tuple[str | None, str | None, str | None, int, bool]:
     """返回 (exe, workdir, stderr, 退出码, 是否缓存命中)。"""
-    key = _cache_key(c_source, compiler) if use_cache else ""
+    source = ('#line 1 "prog.c"\n' + c_source).encode("utf-8")
+    flags = [compiler, *COMPILE_FLAGS]
+    key = None
     if use_cache:
+        # 哈希和编译使用同一份展开结果；嵌套头文件、宏和搜索路径均由编译器解析。
+        cpp = subprocess.run([*flags, "-E", "-x", "c", "-"],
+                             input=source, cwd=source_dir, capture_output=True, **_hidden_window())
+        if cpp.returncode:
+            return None, None, decode_output(cpp.stderr), cpp.returncode, False
+        key = _cache_key(cpp.stdout, compiler)
         cached = _cache_lookup(key)
         if cached:
             return cached, None, None, 0, True
 
     workdir = tempfile.mkdtemp(prefix="zhc-")
-    source_path = os.path.join(workdir, "prog.c")
     exe_path = os.path.join(workdir, "prog.exe" if os.name == "nt" else "prog")
-    with open(source_path, "w", encoding="utf-8") as handle:
-        handle.write(c_source)
-
-    compile_cmd = [
-        compiler, *COMPILE_FLAGS,
-        source_path, "-o", exe_path, "-lm",
-    ]
+    with open(os.path.join(workdir, "prog.c"), "wb") as handle:
+        handle.write(c_source.encode("utf-8"))
+    if use_cache:
+        intermediate = os.path.join(workdir, "prog.i")
+        with open(intermediate, "wb") as handle:
+            handle.write(cpp.stdout)
+        inputs = [intermediate]
+    else:
+        inputs = ["-x", "c", "-"]
     compiled = subprocess.run(
-        compile_cmd, capture_output=True, text=True,
-        encoding="utf-8", errors="replace",
-        **_hidden_window(),
+        [*flags, *inputs, "-o", exe_path, "-lm"],
+        input=None if use_cache else source, cwd=source_dir, capture_output=True, **_hidden_window(),
     )
     if compiled.returncode != 0:
-        return None, workdir, compiled.stderr, compiled.returncode, False
+        return None, workdir, decode_output(compiled.stderr), compiled.returncode, False
 
-    if use_cache:
+    if key is not None:
         _cache_store(key, exe_path)
     return exe_path, workdir, None, 0, False
 
@@ -791,11 +806,12 @@ def compile_and_run(
     verbose: bool = False,
     stdin_text: str | None = None,
     original_source: str = "",
+    source_dir: str | None = None,
     use_cache: bool = True,
 ) -> int:
     compiler = _find_compiler()
     exe_path, workdir, compile_stderr, compile_code, cached = _compile_program(
-        c_source, compiler, use_cache
+        c_source, compiler, use_cache, source_dir
     )
     if exe_path is None:
         _print_diagnostics(compile_stderr or "", verbose, original_source)
@@ -1032,6 +1048,7 @@ def main(argv: list[str] | None = None) -> int:
                 verbose=args.详细,
                 stdin_text=stdin_text,
                 original_source=source,
+                source_dir=os.path.dirname(os.path.abspath(args.源文件)),
                 use_cache=not args.无缓存,
             )
         except 中文C错误 as error:

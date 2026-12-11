@@ -4,36 +4,38 @@ from __future__ import annotations
 
 import json
 import sys
-import time
+import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-PORT = sys.argv[1] if len(sys.argv) > 1 else "8765"
-BASE = f"http://127.0.0.1:{PORT}"
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import app
 
 
-def request(path: str, payload: dict | None = None, retries: int = 20):
-    data = None
-    headers = {}
-    if payload is not None:
-        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        headers["Content-Type"] = "application/json"
+def check(server: app.DesktopServer) -> None:
+    base = server.origin
+    headers = {"Content-Type": "application/json", "Origin": base, "X-ZHC-Session": server.session_token}
 
-    for attempt in range(retries):
-        try:
-            req = urllib.request.Request(BASE + path, data=data, headers=headers)
-            with urllib.request.urlopen(req, timeout=10) as response:
-                return json.loads(response.read().decode("utf-8"))
-        except Exception:
-            if attempt == retries - 1:
-                raise
-            time.sleep(0.3)
+    def request(path, payload=None, auth=None):
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urllib.request.Request(base + path, data=data, headers=headers if auth is None else auth)
+        with urllib.request.urlopen(req, timeout=20) as response:
+            return json.load(response)
 
-
-def main() -> int:
     print("health:", request("/api/health"))
+    with urllib.request.urlopen(base + "/", timeout=10) as response:
+        assert server.session_token.encode() not in response.read()
+    for endpoint in ("/api/quit", "/api/run"):
+        for change in ({"X-ZHC-Session": ""}, {"Origin": ""}, {"Origin": "http://example.invalid"}, {"Host": "example.invalid"}):
+            try:
+                request(endpoint, {}, headers | change)
+            except urllib.error.HTTPError as error:
+                assert error.code == 403, error.code
+            else:
+                raise AssertionError("会话校验未生效")
 
     source = (ROOT / "教学" / "例子" / "第07课-求和.zhc").read_text(encoding="utf-8")
     good = request("/api/run", {"code": source, "input": ""})
@@ -65,13 +67,26 @@ def main() -> int:
     assert "<h1>" in lesson["html"] and "预测" in lesson["html"]
     assert "<pre><code" in lesson["html"] and "<table>" in lesson["html"]
 
-    with urllib.request.urlopen(BASE + "/lessons", timeout=10) as response:
+    with urllib.request.urlopen(base + "/lessons", timeout=10) as response:
         page = response.read().decode("utf-8")
     assert "课程" in page and "目录" in page
     print("课程页: 正常")
 
     print("quit:", request("/api/quit", {}))
-    print("\n界面接口 8/8 通过")
+
+
+def main() -> int:
+    with app.DesktopServer() as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            check(server)
+            thread.join(3)
+            assert not thread.is_alive(), "退出请求没有关闭会话"
+        finally:
+            server.shutdown()
+            thread.join()
+    print("界面与会话校验通过")
     return 0
 
 

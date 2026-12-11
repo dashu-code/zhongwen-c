@@ -515,6 +515,19 @@
   sampleEl.addEventListener("change", () => loadSample(Number(sampleEl.value)));
   loadSample(0);
 
+  const token = new URLSearchParams(location.hash.slice(1)).get("session");
+  if (token) {
+    sessionStorage.setItem("zhc-session", token);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  function post(path, body) {
+    return fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-ZHC-Session": sessionStorage.getItem("zhc-session") || "" },
+      body: JSON.stringify(body),
+    });
+  }
+
   let running = false;
 
   function render(result) {
@@ -549,11 +562,7 @@
     statusEl.textContent = "运行中…";
 
     try {
-      const response = await fetch("/api/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: codeEl.value, input: stdinEl.value }),
-      });
+      const response = await post("/api/run", { code: codeEl.value, input: stdinEl.value });
       const result = await response.json();
       render(result);
       statusEl.textContent = result.ok ? "完成" : "有错误";
@@ -581,7 +590,17 @@
   });
 
   $("#quit").addEventListener("click", async () => {
-    try { await fetch("/api/quit", { method: "POST" }); } catch (error) {}
+    try {
+      const response = await post("/api/quit", {});
+      if (!response.ok) {
+        statusEl.textContent = (await response.json()).message || "退出失败";
+        return;
+      }
+    } catch (error) {
+      statusEl.textContent = "连不上本地服务";
+      return;
+    }
+    sessionStorage.removeItem("zhc-session");
     document.body.innerHTML =
       '<div class="bye"><span class="mark">C</span>' +
       "<h2>中文 C 已退出</h2><p>可以关闭这个页面了。</p></div>";

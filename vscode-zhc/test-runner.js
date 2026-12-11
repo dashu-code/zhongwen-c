@@ -44,6 +44,24 @@ async function main() {
     throw new Error("缺 Python 时没有报 missingPython");
   }
 
+  // 模拟 PATH 中能启动却不是可用 Python 的候选；用户程序的退出码不能触发重跑。
+  const marker = path.join(folder, "count.txt");
+  const code = "from pathlib import Path; p=Path('count.txt'); p.open('a').write('x'); raise SystemExit(7)";
+  const probe = await runner.execWithPython(["-c", code], {
+    cwd: folder, pythonCandidates: [process.execPath, result.command, result.command],
+  });
+  if (probe.command !== result.command || probe.error?.code !== 7 || fs.readFileSync(marker, "utf8") !== "x") {
+    throw new Error("解释器回退或退出码处理不对");
+  }
+
+  const literal = path.join(folder, "字面量.zhc");
+  const original = '＃包含《输入输出。头文件》\n整数 主函数（）｛输出（"%zu", sizeof(『ab』)）；返回 0；｝';
+  fs.writeFileSync(literal, original, "utf8");
+  const preserved = await runner.runFile(literal, zhcPath, { cwd: folder });
+  if (!preserved.ok || preserved.stdout !== "3" || fs.readFileSync(literal, "utf8") !== original) {
+    throw new Error("全角头文件或字符串语义改变");
+  }
+
   const inputFile = path.join(folder, "输入.zhc");
   fs.writeFileSync(
     inputFile,

@@ -2,7 +2,7 @@
   "name": "zhc",
   "displayName": "中文 C",
   "description": "在 VS Code 里写中文 C：高亮、补全、悬停、一键运行",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "publisher": "zhongwen-code",
   "engines": {
     "vscode": "^1.80.0"
@@ -95,7 +95,7 @@
         "zhc.python": {
           "type": "string",
           "default": "",
-          "description": "留空时自动尝试 python、py -3、python3。"
+          "description": "留空时依次探测 py -3、python、python3，使用首个可用的 Python 3.10+。"
         },
         "zhc.script": {
           "type": "string",
