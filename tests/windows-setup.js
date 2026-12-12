@@ -13,7 +13,7 @@ async function main() {
     const system = path.join(process.env.SystemRoot, 'System32');
     await fs.copyFile(vsix, path.join(tmp, 'payload.vsix'));
     await exec(path.join(system, 'tar.exe'), ['-xf', 'payload.vsix'], {cwd:tmp});
-    const { configure, runtime } = require(path.join(tmp, 'extension/setup.js'));
+    const { configure, runtime, tools } = require(path.join(tmp, 'extension/setup.js'));
     const { runFile } = require(path.join(tmp, 'extension/runner.js'));
     const root = path.join(tmp, '私有工具'), script = path.join(tmp, 'extension/zhc.py');
     const original = process.env.PATH, env = {...process.env};
@@ -32,11 +32,14 @@ async function main() {
     assert.equal(await configure(opts), true);
     assert.equal(await configure({...opts, confirm: assert.fail, fetch: assert.fail}), true);
     const actual = runtime(root, undefined, env);
-    const pythonDir = path.dirname(actual.pythonCandidates[0]), gccDir = actual.env.Path.split(';')[0];
-    for (const [only, missing] of [[pythonDir, 'gcc'], [gccDir,'python']]) {
-      assert.equal(await configure({...opts, root:path.join(tmp,'另一个用户'), baseEnv:{...env, Path: only+';'+system},
-        confirm: async keys => { assert.deepEqual(keys,[missing]);return false; }, fetch:assert.fail}),false);
-    }
+    const pythonDir = path.dirname(actual.pythonCandidates[0]);
+    assert.equal(await configure({...opts, root:path.join(tmp,'另一个用户'), baseEnv:{...env, Path:pythonDir+';'+system},
+      confirm: async keys => {assert.deepEqual(keys,['gcc']);return false;}, fetch:assert.fail}),false);
+    // A partially configured private kit must still use its private linker settings.
+    const pythonHome = path.join(root, tools.python.id), saved = path.join(tmp, 'saved-python');
+    await fs.rename(pythonHome, saved);
+    try { assert.equal(await configure({...opts, confirm:async keys=>{assert.deepEqual(keys,['python']);return false;}, fetch:assert.fail}),false); }
+    finally { await fs.rename(saved, pythonHome); }
     const example = path.join(tmp,'我的程序.zhc');
     await fs.writeFile(example,'#包含 <输入输出文件>\n整数 主函数(){整数 数; 输入("%d",&数); 输出("得分：%d",数); 返回 0;}');
     const r = await runFile(example, script, {...actual, cwd:tmp, stdinText:'42'});
