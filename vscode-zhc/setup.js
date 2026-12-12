@@ -35,6 +35,10 @@ function toolRoot(root) {
   return aliases.get(root);
 }
 const bin = (root, key) => path.join(root, tools[key].id, tools[key].exe);
+function gccPrefixes(exe) {
+  const root = path.dirname(path.dirname(exe));
+  return ['lib/gcc/x86_64-w64-mingw32/16.2.0', 'lib'].map(rel => '-B' + path.join(root, rel).replace(/\\/g,'/') + '/');
+}
 const pathKey = env => Object.keys(env).find(k => k.toLowerCase() === 'path') || 'Path';
 const searchDirs = env => (env[pathKey(env)] || '').split(';').map(s => s.replace(/^"|"$/g,'')).filter(s => path.isAbsolute(s));
 function systemPythons(env) {
@@ -50,7 +54,11 @@ function systemPythons(env) {
 function runtime(root, configured, base = process.env) {
   root = toolRoot(root);
   const env = { ...base }, key = pathKey(env);
-  if (fs.existsSync(bin(root, 'gcc'))) env[key] = path.dirname(bin(root, 'gcc')) + ';' + (env[key] || '');
+  if (fs.existsSync(bin(root, 'gcc'))) {
+    const gcc = bin(root, 'gcc');
+    env[key] = path.dirname(gcc) + ';' + (env[key] || '');
+    env.ZHC_PRIVATE_GCC = gcc;
+  }
   const py = bin(root, 'python');
   return { env, pythonCandidates: configured || (fs.existsSync(py) ? [py] : systemPythons(env)) };
 }
@@ -69,7 +77,8 @@ async function ccWorks(file, dir, env, diagnose = false) {
     const source = path.join(dir, 'test.c'), target = path.join(dir, 'probe.exe');
     await fsp.writeFile(source, cSource, 'utf8');
     const opts = { cwd: dir, env, windowsHide: true, timeout: 30000 };
-    await exec(file, ['-std=c11', '-finput-charset=UTF-8', 'test.c', '-o', 'probe.exe'], opts);
+    const prefixes = env.ZHC_PRIVATE_GCC === file ? gccPrefixes(file) : [];
+    await exec(file, [...prefixes, '-std=c11', '-finput-charset=UTF-8', 'test.c', '-o', 'probe.exe'], opts);
     return (await exec(target, [], opts)).stdout === '42';
   } catch (err) {
     if (diagnose) throw new Error('专用 GCC 试编译失败：' + (err.stderr || err.message).trim().slice(0, 1000));
@@ -128,7 +137,7 @@ async function installOne(root, key, signal, report, fetch = download) {
     const usable = async (folder, diagnose = false) => {
       const exe = path.join(folder, tool.exe);
       if (!fs.existsSync(exe)) return false;
-      if (key === 'gcc') return ccWorks(exe, dir, { ...process.env, [pathKey(process.env)]: path.dirname(exe) + ';' + process.env.PATH }, diagnose);
+      if (key === 'gcc') return ccWorks(exe, dir, { ...process.env, ZHC_PRIVATE_GCC: exe, [pathKey(process.env)]: path.dirname(exe) + ';' + process.env.PATH }, diagnose);
       try { return (await exec(exe, ['-c', 'import sys;print(sys.version_info >= (3,10))'], opts)).stdout.trim() === 'True'; } catch { return false; }
     };
     if (!await usable(unpack, true)) throw new Error(`${tool.label} 解压后未能运行。`);

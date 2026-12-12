@@ -833,6 +833,12 @@ def _compile_program(
     """返回 (exe, workdir, stderr, 退出码, 是否缓存命中)。"""
     source = (f'#line 1 "{_MAIN_UNIT}"\n' + c_source).encode("utf-8")
     flags = [compiler, *COMPILE_FLAGS]
+    # w64devkit's linker may expand its own short path into an ANSI-unrepresentable name.
+    # Supply its actual startup objects and libraries before the built-in search paths.
+    private_gcc = os.environ.get("ZHC_PRIVATE_GCC", "")
+    if os.name == "nt" and private_gcc and os.path.normcase(compiler) == os.path.normcase(private_gcc):
+        kit = os.path.dirname(os.path.dirname(private_gcc)).replace("\\", "/")
+        flags += [f"-B{kit}/lib/gcc/x86_64-w64-mingw32/16.2.0/", f"-B{kit}/lib/"]
     key = None
     if use_cache:
         # 哈希和编译使用同一份展开结果；嵌套头文件、宏和搜索路径均由编译器解析。
