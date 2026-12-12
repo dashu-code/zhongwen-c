@@ -17,14 +17,22 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+# 源码模式使用仓库里的翻译器和课程；冻结包从自己的资源目录读取。
+DESKTOP_DIR = Path(__file__).resolve().parent
+BUNDLE_DIR = getattr(sys, "_MEIPASS", None)
+if BUNDLE_DIR is None:
+    PROJECT_ROOT = DESKTOP_DIR.parents[1]
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 import zhc
 
 MAX_BODY = 2 * 1024 * 1024
 
 
 def resource_path(name: str) -> Path:
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    return base / name
+    if BUNDLE_DIR is not None:
+        return Path(BUNDLE_DIR) / name
+    return (PROJECT_ROOT if name == "教学" else DESKTOP_DIR) / name
 
 
 def log(message: str) -> None:

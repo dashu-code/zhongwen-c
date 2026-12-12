@@ -22,11 +22,11 @@ Open VSX 是 Cursor、VSCodium 等编辑器使用的扩展市场，和 VS Code M
 
 第一次必须用 PAT：Open VSX 的 Trusted Publishing 要求扩展已经有一个活动版本。
 
-如果你更想在本机发，也可以：
+如果在本机发布，请从仓库根目录运行，并将 `<version>` 换成实际打包的版本号：
 
 ```bash
 npx ovsx create-namespace zhongwen-code -p <token>
-npx ovsx publish dist/zhc-0.6.9.vsix -p <token>
+npx ovsx publish "dist/zhc-<version>.vsix" -p <token>
 ```
 
 ## 之后改成 Trusted Publishing（可选）
@@ -54,7 +54,3 @@ npx ovsx publish dist/zhc-0.6.9.vsix -p <token>
 - 命名空间必须和 `vscode-zhc/package.json` 的 `publisher` 一致：`zhongwen-code`。
 - 第一次发布会把当前版本号（例如 `0.6.9`）发上去；之后每次发版先 bump 版本，再运行工作流。
 - Open VSX 的 Trusted Publishing 目前只支持 GitHub Actions。
-
-
-
-

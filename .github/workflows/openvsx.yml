@@ -1,7 +1,7 @@
 name: openvsx
 
 # 首次发布必须用 Open VSX 的 PAT；发布成功并存在活动版本后，
-# 才能改成 Trusted Publishing（OIDC），见 OPENVSX.md。
+# 才能改成 Trusted Publishing（OIDC），见 docs/OPENVSX.md。
 on:
   workflow_dispatch:
 

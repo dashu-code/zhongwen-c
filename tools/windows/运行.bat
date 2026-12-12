@@ -5,11 +5,12 @@ if "%~1"=="" (
     pause
     exit /b
 )
-cd /d "%~dp0"
+set "SOURCE=%~f1"
+cd /d "%~dp0..\.."
 set "PY=python"
 where python >nul 2>nul || set "PY=py -3"
 echo Running: %~nx1
 echo ------------------------------------------
-%PY% zhc.py "%~1" --运行
+%PY% zhc.py "%SOURCE%" --运行
 echo ------------------------------------------
 pause

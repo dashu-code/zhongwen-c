@@ -1,11 +1,17 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
+from pathlib import Path
+
+archive = Path(SPECPATH)
+repo = archive.parents[1]
+
 a = Analysis(
-    ['app.py'],
-    pathex=[],
+    [str(archive / 'app.py')],
+    pathex=[str(repo)],
     binaries=[],
-    datas=[('ui.html', '.'), ('lessons.html', '.'), ('教学', '教学')],
+    datas=[(str(archive / 'ui.html'), '.'), (str(archive / 'lessons.html'), '.'),
+           (str(repo / '教学'), '教学')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -35,5 +41,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['assets/icon.ico'],
+    icon=[str(archive / 'assets' / 'icon.ico')],
 )

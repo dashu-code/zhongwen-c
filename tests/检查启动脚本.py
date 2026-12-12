@@ -13,7 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def run_bat(name: str, args: list[str], stdin_text: str) -> tuple[int, str]:
-    command = ["cmd", "/c", name, *args]
+    command = ["cmd", "/d", "/c", str(pathlib.Path("tools/windows") / name), *args]
     result = subprocess.run(
         command,
         cwd=ROOT,

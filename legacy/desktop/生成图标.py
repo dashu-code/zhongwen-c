@@ -34,7 +34,7 @@ draw.text(
     fill=CREAM,
 )
 
-assets = Path(__file__).resolve().parents[1] / "assets"
+assets = Path(__file__).resolve().parent / "assets"
 assets.mkdir(exist_ok=True)
 image.save(assets / "icon.png")
 image.save(

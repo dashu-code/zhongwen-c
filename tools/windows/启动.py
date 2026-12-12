@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""中文 C 的图形化入口（命令行菜单）：双击 启动.bat 会调用这个文件。"""
+"""中文 C 的 Windows 命令行菜单：双击 启动.bat 会调用这个文件。"""
 from __future__ import annotations
 
 import os
@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 ZHC = ROOT / "zhc.py"
 EXAMPLES = ROOT / "教学" / "例子"
 
