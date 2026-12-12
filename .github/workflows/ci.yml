@@ -83,6 +83,8 @@ jobs:
   windows-setup:
     name: VSIX / Windows x64 一键配置
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -93,10 +95,10 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: 打包，隔离搜索路径，从上游下载并运行中文程序
-        run: |
-          python tools/打包扩展.py
-          node tests/windows-setup.js
+      - name: 打包
+        run: python tools/打包扩展.py
+      - name: 隔离搜索路径，从上游下载并运行中文程序
+        run: node tests/windows-setup.js
       - name: 保存本次通过检查的试用包
         uses: actions/upload-artifact@v4
         with:

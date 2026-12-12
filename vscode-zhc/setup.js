@@ -51,7 +51,7 @@ async function ccWorks(file, dir, env) {
     const source = path.join(dir, 'test.c'), target = path.join(dir, 'probe.exe');
     await fsp.writeFile(source, cSource, 'utf8');
     const opts = { cwd: dir, env, windowsHide: true, timeout: 30000 };
-    await exec(file, ['-std=c11', '-finput-charset=UTF-8', source, '-o', target], opts);
+    await exec(file, ['-std=c11', '-finput-charset=UTF-8', 'test.c', '-o', 'probe.exe'], opts);
     return (await exec(target, [], opts)).stdout === '42';
   } catch { return false; }
 }
@@ -75,7 +75,7 @@ async function download(tool, dest, signal, report) {
   try {
     await exec(systemExe('curl'), ['--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
       '--proto-redir', '=https', '--connect-timeout', '20', '--speed-limit', '1024', '--speed-time', '60', '--max-time', '1800',
-      '--max-filesize', String(tool.bytes), '--output', dest, tool.url], { cwd: path.dirname(dest), windowsHide: true, signal });
+      '--max-filesize', String(tool.bytes), '--output', path.basename(dest), tool.url], { cwd: path.dirname(dest), windowsHide: true, signal });
   } catch (e) {
     if (signal.aborted) throw e;
     throw new Error(`${tool.label} 下载失败。请检查网络、可用磁盘空间以及 Windows 自带的 curl 后重试。`);
@@ -101,7 +101,8 @@ async function installOne(root, key, signal, report, fetch = download) {
     await fsp.mkdir(unpack);
     const opts = { cwd: dir, windowsHide: true, timeout: 300000, signal };
     // Windows bsdtar reads both ZIP and self-extracting 7z as data; do not launch the installer.
-    try { await exec(systemExe('tar'), ['-xf', archive, '-C', unpack], opts); }
+    // Pass the Unicode directory via CreateProcessW's cwd, not bsdtar's ANSI argv.
+    try { await exec(systemExe('tar'), ['-xf', '../download.archive'], { ...opts, cwd: unpack }); }
     catch (e) { if (signal.aborted) throw e; throw new Error(`解压 ${tool.label} 失败，请检查磁盘空间或改用第 0 课的手动安装。`); }
     const usable = async folder => {
       const exe = path.join(folder, tool.exe);

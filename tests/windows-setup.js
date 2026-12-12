@@ -11,7 +11,8 @@ async function main() {
     const version = require('../vscode-zhc/package.json').version;
     const vsix = path.resolve(__dirname, '..', 'dist', `zhc-${version}.vsix`);
     const system = path.join(process.env.SystemRoot, 'System32');
-    await exec(path.join(system, 'tar.exe'), ['-xf', vsix, '-C', tmp]);
+    await fs.copyFile(vsix, path.join(tmp, 'payload.vsix'));
+    await exec(path.join(system, 'tar.exe'), ['-xf', 'payload.vsix'], {cwd:tmp});
     const { configure, runtime } = require(path.join(tmp, 'extension/setup.js'));
     const { runFile } = require(path.join(tmp, 'extension/runner.js'));
     const root = path.join(tmp, '私有工具'), script = path.join(tmp, 'extension/zhc.py');
