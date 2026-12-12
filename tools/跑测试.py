@@ -20,6 +20,7 @@ SUITES = [
     ("复盘用例", [PYTHON, "tools/复盘检查.py"], None),
     ("压力程序", [PYTHON, "tools/压力测试.py"], None),
     ("教学与示例", [PYTHON, "tests/检查全部例子.py"], None),
+    ("课堂讲义输入输出", [PYTHON, "tests/检查课堂自检.py"], None),
     ("启动脚本", [PYTHON, "tests/检查启动脚本.py"], "windows"),
     ("汇编对照", [PYTHON, "tests/对照汇编.py"], None),
     ("补全数据", ["node", "vscode-zhc/test-data.js"], None),

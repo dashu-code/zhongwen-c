@@ -2,6 +2,7 @@
 """界面冒烟测试：调本地 HTTP 接口，不碰浏览器。"""
 from __future__ import annotations
 
+from html import escape
 import json
 import sys
 import threading
@@ -64,7 +65,11 @@ def check(server: app.DesktopServer) -> None:
     slug = urllib.parse.quote("第01课-让计算机说话")
     lesson = request("/api/lesson?slug=" + slug)
     print("课程正文:", lesson["title"], len(lesson["html"]), "字符")
-    assert "<h1>" in lesson["html"] and "预测" in lesson["html"]
+    headings = (ROOT / "教学" / "第01课-让计算机说话.md").read_text(encoding="utf-8").splitlines()
+    title = headings[0].removeprefix("# ")
+    section = next(line[3:] for line in headings if line.startswith("## "))
+    assert lesson["title"] == title and f"<h1>{escape(title)}</h1>" in lesson["html"]
+    assert f"<h2>{escape(section)}</h2>" in lesson["html"]
     assert "<pre><code" in lesson["html"] and "<table>" in lesson["html"]
 
     with urllib.request.urlopen(base + "/lessons", timeout=10) as response:

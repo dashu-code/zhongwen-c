@@ -114,6 +114,15 @@ extension.activate({
 });
 
 (async () => {
+  let starter;
+  const openDocument = mockVscode.workspace.openTextDocument;
+  mockVscode.workspace.openTextDocument = async options => { starter = options; return {}; };
+  await commands["zhc.newFile"]();
+  mockVscode.workspace.openTextDocument = openDocument;
+  assert.equal(starter.language, "zhc");
+  for (const example of [file, path.join(projectRoot, "教学", "例子", "第01课-你好.zhc")]) {
+    assert.equal(starter.content, fs.readFileSync(example, "utf8").replace(/\r\n/g, "\n"), example);
+  }
   await commands["zhc.run"]();
   await commands["zhc.translate"]();
   if (captured.file !== file || captured.translated !== file) throw new Error("没有使用原稿");

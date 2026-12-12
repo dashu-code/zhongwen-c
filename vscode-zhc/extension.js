@@ -585,7 +585,7 @@ async function newFile() {
   });
   await vscode.window.showTextDocument(document, { preview: false });
   vscode.window.showInformationMessage(
-    "按 Ctrl+S 保存成 .zhc 文件，然后点右上角 ▶ 运行。"
+    "按 Ctrl+S 保存成 .zhc 文件，然后点右上角「中」运行。"
   );
 }
 
@@ -632,7 +632,7 @@ function activate(context) {
     context.globalState.update("zhc.welcomed", true);
     vscode.window
       .showInformationMessage(
-        "中文 C 已就绪：点编辑器右上角 ▶ 运行，Ctrl+Enter 也可以。",
+        "中文 C 已就绪：点编辑器右上角「中」运行，Ctrl+Enter 也可以。",
         "新建示例"
       )
       .then((choice) => {

@@ -2,6 +2,8 @@
 
 在 VS Code 里用中文写 C：`整数` 对应 `int`，`输出` 对应 `printf`。扩展提供高亮、补全和一键运行；程序会翻译成标准 C，交给本机的 C 编译器，不需要独立桌面程序。
 
+**只想看懂一点代码？** 从[家里还缺几节电池](教学/人人读代码/第01课-还缺几节.md)开始。不用装软件，也不用有 AI 账号。读完三个小例子，你可以用自己的数字检查 AI 写的规则是不是你要的。
+
 ## 安装并运行第一个程序
 
 1. 在 VS Code 按 `Ctrl+Shift+X`，搜索并安装 [中文 C（zhongwen-code.zhc）](https://marketplace.visualstudio.com/items?itemName=zhongwen-code.zhc)。离线安装包在 [GitHub Releases](https://github.com/dashu-code/zhongwen-c/releases/latest)。运行需要 Python 3.10+ 和 PATH 中的 C 编译器；用 GCC 编译中文变量名时需要 [GCC 10+](https://gcc.gnu.org/gcc-10/changes.html)。
