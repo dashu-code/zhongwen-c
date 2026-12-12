@@ -5,7 +5,8 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const { promisify } = require('util');
-const exec = promisify(require('child_process').execFile);
+const { execFile, execFileSync } = require('child_process');
+const exec = promisify(execFile);
 const runner = require('./runner');
 const tools = {
   python: { label: 'Python', id: 'python-3.14.11', bytes: 12663205, exe: 'python.exe',
@@ -17,6 +18,22 @@ const tools = {
 };
 const MB = n => (n / 1000000).toFixed(1);
 const systemExe = name => path.join(process.env.SystemRoot, 'System32', name + '.exe');
+const aliases = new Map();
+function toolRoot(root) {
+  if (!/[^\x00-\x7f]/.test(root) || !fs.existsSync(root)) return root;
+  if (!aliases.has(root)) {
+    let alias = root;
+    try {
+      // No path interpolation: cwd is passed to Windows as Unicode. Some GCC
+      // helpers still use the ANSI code page to locate their own executables.
+      const out = execFileSync(systemExe('cmd'), ['/d','/u','/c','for %I in (.) do @echo %~fsI'],
+        { cwd: root, encoding: 'utf16le', windowsHide: true, timeout: 5000 }).trim();
+      if (path.isAbsolute(out) && fs.realpathSync.native(out) === fs.realpathSync.native(root)) alias = out;
+    } catch { /* 8.3 aliases may be disabled; keep the real directory */ }
+    aliases.set(root, alias);
+  }
+  return aliases.get(root);
+}
 const bin = (root, key) => path.join(root, tools[key].id, tools[key].exe);
 const pathKey = env => Object.keys(env).find(k => k.toLowerCase() === 'path') || 'Path';
 const searchDirs = env => (env[pathKey(env)] || '').split(';').map(s => s.replace(/^"|"$/g,'')).filter(s => path.isAbsolute(s));
@@ -31,6 +48,7 @@ function systemPythons(env) {
   return candidates;
 }
 function runtime(root, configured, base = process.env) {
+  root = toolRoot(root);
   const env = { ...base }, key = pathKey(env);
   if (fs.existsSync(bin(root, 'gcc'))) env[key] = path.dirname(bin(root, 'gcc')) + ';' + (env[key] || '');
   const py = bin(root, 'python');
@@ -46,14 +64,17 @@ async function scratch(root, action) {
   }
 }
 const cSource = '#include <stdio.h>\nint main(void){int 苹果=42;printf("%d",苹果);return 0;}';
-async function ccWorks(file, dir, env) {
+async function ccWorks(file, dir, env, diagnose = false) {
   try {
     const source = path.join(dir, 'test.c'), target = path.join(dir, 'probe.exe');
     await fsp.writeFile(source, cSource, 'utf8');
     const opts = { cwd: dir, env, windowsHide: true, timeout: 30000 };
     await exec(file, ['-std=c11', '-finput-charset=UTF-8', 'test.c', '-o', 'probe.exe'], opts);
     return (await exec(target, [], opts)).stdout === '42';
-  } catch { return false; }
+  } catch (err) {
+    if (diagnose) throw new Error('专用 GCC 试编译失败：' + (err.stderr || err.message).trim().slice(0, 1000));
+    return false;
+  }
 }
 async function missingTools(opts, dir) {
   // Same order as zhc.py; a broken higher-priority GCC must not be masked by clang.
@@ -104,13 +125,13 @@ async function installOne(root, key, signal, report, fetch = download) {
     // Pass the Unicode directory via CreateProcessW's cwd, not bsdtar's ANSI argv.
     try { await exec(systemExe('tar'), ['-xf', '../download.archive'], { ...opts, cwd: unpack }); }
     catch (e) { if (signal.aborted) throw e; throw new Error(`解压 ${tool.label} 失败，请检查磁盘空间或改用第 0 课的手动安装。`); }
-    const usable = async folder => {
+    const usable = async (folder, diagnose = false) => {
       const exe = path.join(folder, tool.exe);
       if (!fs.existsSync(exe)) return false;
-      if (key === 'gcc') return ccWorks(exe, dir, { ...process.env, [pathKey(process.env)]: path.dirname(exe) + ';' + process.env.PATH });
+      if (key === 'gcc') return ccWorks(exe, dir, { ...process.env, [pathKey(process.env)]: path.dirname(exe) + ';' + process.env.PATH }, diagnose);
       try { return (await exec(exe, ['-c', 'import sys;print(sys.version_info >= (3,10))'], opts)).stdout.trim() === 'True'; } catch { return false; }
     };
-    if (!await usable(unpack)) throw new Error(`${tool.label} 解压后未能运行。`);
+    if (!await usable(unpack, true)) throw new Error(`${tool.label} 解压后未能运行。`);
     signal.throwIfAborted();
     // Never expose a partially unpacked directory. A simultaneous successful installer can win the rename.
     const target = path.join(root, tool.id);
@@ -128,6 +149,8 @@ async function installOne(root, key, signal, report, fetch = download) {
   });
 }
 async function configure({root, script, configured, baseEnv, confirm, report, signal, fetch}) {
+  await fsp.mkdir(root, { recursive: true });
+  root = toolRoot(root);
   return scratch(root, async dir => {
     const opts = () => runtime(root, configured, baseEnv);
     report('检查已有的 Python 和 C 编译器…');
