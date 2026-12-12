@@ -88,6 +88,28 @@ async function main() {
     throw new Error("带输入运行不对：" + JSON.stringify(withInput));
   }
 
+  // 与 ▶ 同一运行器。同一份已保存的主程序不变，只动嵌套头文件。
+  const outer = path.join(folder, "outer.h"), inner = path.join(folder, "inner.h");
+  fs.writeFileSync(outer, '#include "inner.h"\n');
+  fs.writeFileSync(file, '/* 说明 */ ＃包含《输入输出。头文件》\n#包含 "outer.h"\n整数 主函数(){ 输出("%4d", VALUE); 返回 0; }\n');
+  const again = () => runner.runFile(file, zhcPath, { cwd: folder });
+  for (const [value, want] of [[7, "   7"], [12, "  12"]]) {
+    fs.writeFileSync(inner, "#define VALUE " + value + "\n");
+    const actual = await again();
+    if (!actual.ok || actual.stdout !== want) throw Error("嵌套头文件更新或空格不对：" + JSON.stringify(actual));
+  }
+  fs.writeFileSync(inner, "\n#error BAD_RULE\n");
+  const broken = await again();
+  if (broken.ok || !/inner\.h 第 2 行/.test(broken.stderr) || !broken.stderr.includes("BAD_RULE") || broken.stderr.includes("#包含")) {
+    throw Error("头文件错误来源不对：" + JSON.stringify(broken));
+  }
+  fs.unlinkSync(inner);
+  const deleted = await again();
+  if (deleted.ok || deleted.stdout || !deleted.stderr.includes("找不到文件「inner.h」")) throw Error("删除头文件后没有明确报错：" + JSON.stringify(deleted));
+  fs.writeFileSync(file, '整数 加分(整数 n); 整数 主函数(){ 返回 加分(1); }');
+  const link = await again();
+  if (link.ok || !/找不到(?:符号)?「_?加分」的定义/.test(link.stderr)) throw Error("链接错误缺少中文或符号：" + JSON.stringify(link));
+
   console.log("后台运行检查通过，耗时 " + result.duration + " ms");
 }
 

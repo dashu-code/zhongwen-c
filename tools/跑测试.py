@@ -26,6 +26,7 @@ SUITES = [
     ("补全与悬停", ["node", "vscode-zhc/test-completion.js"], None),
     ("桌面界面与会话", [PYTHON, "tools/测试界面.py"], None),
     ("后台运行", ["node", "vscode-zhc/test-runner.js"], None),
+    ("解释器缓存", ["node", "tools/测试解释器缓存.js"], None),
     ("全角输入", ["node", "tools/测试全角输入.js"], None),
     ("多根工作区", ["node", "tools/测试多根工作区.js"], None),
     ("语法 tokenize", ["node", "vscode-zhc/test-grammar.js"], None),

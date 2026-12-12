@@ -2,7 +2,7 @@
   "name": "zhc",
   "displayName": "中文 C",
   "description": "在 VS Code 里写中文 C：高亮、补全、悬停、一键运行",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "zhongwen-code",
   "engines": {
     "vscode": "^1.80.0"
@@ -93,11 +93,13 @@
       "title": "中文 C",
       "properties": {
         "zhc.python": {
+          "scope": "machine-overridable",
           "type": "string",
           "default": "",
           "description": "留空时依次探测 py -3、python、python3，使用首个可用的 Python 3.10+。"
         },
         "zhc.script": {
+          "scope": "machine-overridable",
           "type": "string",
           "default": "",
           "description": "留空时先用工作区根目录的 zhc.py，再用扩展自带的副本。"

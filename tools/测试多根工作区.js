@@ -1,5 +1,6 @@
 // 回归测试：多根工作区里，第一个根没有 zhc.py，源码在第二个根。
 // 期望：解析到第二个根的 zhc.py，并且工作目录是第二个根。
+const assert = require("node:assert/strict");
 const Module = require("module");
 const fs = require("fs");
 const os = require("os");
@@ -10,6 +11,7 @@ const firstRoot = fs.mkdtempSync(path.join(os.tmpdir(), "zhc-other-root-"));
 const file = path.join(projectRoot, "我的中文C", "01-你好.zhc");
 
 const captured = {};
+let output = "";
 const commands = {};
 
 class CompletionItem { constructor(label, kind) { this.label = label; this.kind = kind; } }
@@ -38,6 +40,7 @@ const panel = {
 };
 
 const mockVscode = {
+  CancellationTokenSource: class { token = {}; cancel() { this.token.isCancellationRequested = true; } dispose() {} },
   CompletionItemKind: { TypeParameter: 1, Keyword: 2, Function: 3, Constant: 4, Snippet: 5, Text: 6 },
   StatusBarAlignment: { Left: 1, Right: 2 },
   ViewColumn: { Beside: 2 },
@@ -75,9 +78,10 @@ const mockVscode = {
       return Promise.resolve(undefined);
     },
     createOutputChannel: () => ({
-      clear() {},
+      clear() { output = ""; },
       show() {},
-      appendLine() {},
+      append(s) { output += s; },
+      appendLine(s) { output += s + "\n"; },
       dispose() {},
     }),
     showTextDocument: () => Promise.resolve({}),
@@ -129,6 +133,57 @@ extension.activate({
   text = "gets(buf);";
   await commands["zhc.run"]();
   if (prompts !== 1 || captured.options.stdinText !== undefined) throw new Error("gets 不应触发输入框");
+  // 控制 save、输入框及进程的完成顺序，不用固定延迟去赌竞态。
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  function deferred() {
+    let resolve, reject;
+    const promise = new Promise((a, b) => { resolve = a; reject = b; });
+    return { resolve, reject, promise };
+  }
+  const run = commands["zhc.run"];
+  const docB = { ...editor.document, uri: { scheme: "file", fsPath: path.join(firstRoot, "B.zhc") } };
+  const select = document => { mockVscode.window.activeTextEditor = { document }; };
+  for (const oldLast of [true, false]) {
+    const a = deferred(), b = deferred();
+    mockRunner.runFile = file => file === docB.uri.fsPath ? b.promise : a.promise;
+    const old = run(); await turn(); select(docB);
+    const recent = run(); await turn();
+    if (oldLast) { b.resolve({ stdout: "B  " }); await recent; a.reject(Error("旧请求失败")); }
+    else { a.resolve({ stdout: "A 的输出" }); await old; b.resolve({ stdout: "B  " }); }
+    await Promise.all([old, recent]);
+    assert.match(output, /^▶ 运行 B\.zhc\n/);
+    assert.ok(output.endsWith("B  ") && !/A 的输出|旧请求失败/.test(output));
+    select(editor.document);
+  }
+  for (const [stdout, stderr] of [["   7  ", ""], [" \n\n", ""], ["", "  错误\n"], ["", ""], ["a", "b"], ["a\n", "b\n"]]) {
+    mockRunner.runFile = async () => ({ stdout, stderr }); await run();
+    const body = output.slice(output.indexOf("✓ 运行完成\n\n") + "✓ 运行完成\n\n".length);
+    assert.equal(body, stdout && stderr ? stdout + (stdout.endsWith("\n") ? "" : "\n") + "── 标准错误 ──\n" + stderr : stdout || stderr || "（没有输出）\n");
+  }
+  let calls = 0;
+  mockRunner.runFile = async () => { calls++; return { stdout: "新一轮" }; };
+  const save = deferred(); select({ ...editor.document, save: () => save.promise });
+  const waitingSave = run(); select(docB); await run(); save.resolve(true); await waitingSave;
+  assert.equal(calls, 1); assert.ok(output.endsWith("新一轮"));
+  const input = deferred(); let token;
+  mockVscode.window.showInputBox = (_options, t) => { token = t; return input.promise; };
+  select({ ...editor.document, getText: () => "输入(&n);" });
+  const waitingInput = run(); await turn(); select(docB); await run();
+  assert.equal(token.isCancellationRequested, true); input.resolve(undefined); await waitingInput;
+  assert.equal(calls, 2); assert.ok(output.endsWith("新一轮"));
+  mockVscode.window.showInputBox = async () => undefined;
+  select({ ...editor.document, getText: () => "输入(&n);" }); await run();
+  assert.equal(calls, 2); assert.match(output, /已取消运行/);
+  // 只换活动编辑器，不发起新运行：解释器设置、脚本和工作目录仍取自 A。
+  const pendingSave = deferred(); let configUri;
+  mockVscode.workspace.getConfiguration = (_, uri) => { configUri = uri; return {get: (_, fallback) => fallback}; };
+  mockRunner.runFile = async (file, script, options) => {
+    assert.equal(file, editor.document.uri.fsPath); assert.equal(script, expectedScript);
+    assert.equal(options.cwd, projectRoot); return { stdout: "原工作区" };
+  };
+  select({ ...editor.document, save: () => pendingSave.promise });
+  const switching = run(); select(docB); pendingSave.resolve(true); await switching;
+  assert.equal(configUri, editor.document.uri); assert.ok(output.endsWith("原工作区"));
   console.log("多根工作区与运行命令的输入传递通过");
 })().catch((error) => {
   console.error(error);

@@ -112,6 +112,12 @@ if (needsInput('输出(＂输入(＂);') || needsInput('输出(『甲『乙』�
 expectEdit("半角头文件开括号配半角闭括号", "#包含 <数学》", 8, ">");
 const header = "#包含 <输入输出。头文件>";
 expectNoEdit("头文件内的句号", header, header.indexOf("。") + 1);
+for (const prefix of ["/* 注释 */ ", "／＊ 跨行\n＊／ "]) {
+  const included = prefix + header;
+  expectNoEdit("注释后头文件名", included, included.indexOf("。") + 1);
+  const notIncluded = "int a; " + included;
+  expectEdit("实际代码后不是指令", notIncluded, notIncluded.indexOf("。") + 1, ";");
+}
 if (!needsInput("ｓｃａｎｆ　（")) throw new Error("没有识别粘贴的全角输入");
 
 for (const [label, code, expected] of require("../tests/input-detection.json")) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""中文 C（zhc）1.0.0 —— 词法翻译器
+"""中文 C（zhc）1.1.0 —— 词法翻译器
 
 把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
 中英可以混写，翻译结果直接交给 gcc / clang。
@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 CACHE_VERSION = "3"
 CACHE_LIMIT = 200
 COMPILE_FLAGS = [
@@ -314,15 +314,14 @@ def _fix_format_symbols(text: str) -> str:
     return text.replace("％", "%").replace("＼", "\\")
 
 
-def _at_line_start(source: str, position: int) -> bool:
-    start = source.rfind("\n", 0, position) + 1
-    return source[start:position].strip(" \t\u3000") == ""
+_INCLUDE_START = re.compile(r"[#＃][ \t\f\v\r\u3000]*(?:包含|include)\b")
 
 
 def normalize_fullwidth(source: str) -> str:
     """代码区里的全角符号换成英文；字符串、注释和头文件名里的内容原样保留。"""
     out: list[str] = []
     i, limit = 0, len(source)
+    line_start = True
     in_include = False
     in_header = False
     header_close = ""
@@ -333,6 +332,7 @@ def normalize_fullwidth(source: str) -> str:
         if ch == "\n":
             out.append(ch)
             i += 1
+            line_start = True
             in_include = False
             in_header = False
             continue
@@ -347,8 +347,9 @@ def normalize_fullwidth(source: str) -> str:
             i += 1
             continue
 
-        if ch in "#＃" and _at_line_start(source, i):
-            if re.match(r"[#＃]\s*(包含|include)\b", source[i:i + 24]):
+        if ch in "#＃" and line_start:
+            line_start = False
+            if _INCLUDE_START.match(source, i):
                 in_include = True
             out.append("#")
             i += 1
@@ -392,6 +393,9 @@ def normalize_fullwidth(source: str) -> str:
             i = end + 2
             continue
 
+        if ch not in " \t\r\f\v\u3000":
+            line_start = False
+
         if ch in QUOTE_PAIRS:
             closer, delimiter, nested = QUOTE_PAIRS[ch]
             end, content = _scan_string(source, i, closer, nested)
@@ -415,7 +419,7 @@ def _translate_directive(source: str, start: int) -> tuple[str, int]:
     """翻译 '#' 后面的指令名（#包含 → #include），并处理头文件名。"""
     limit = len(source)
     i = start + 1
-    while i < limit and source[i] in " \t":
+    while i < limit and source[i] in " \t\f\v\r":
         i += 1
 
     name_start = i
@@ -440,7 +444,7 @@ def _translate_directive(source: str, start: int) -> tuple[str, int]:
 
     if english == "include":
         j = i
-        while j < limit and source[j] in " \t":
+        while j < limit and source[j] in " \t\f\v\r":
             j += 1
         if j < limit and source[j] in '<"':
             closing = ">" if source[j] == "<" else '"'
@@ -515,7 +519,7 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
             end += 2
             out.append(source[i:end])
             i = end
-            line_start = False
+            # 块注释在预处理时相当于一个空格，内部换行也不开始新指令。
             continue
 
         if ch in "\"'":
@@ -578,6 +582,8 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
 # ---------------------------------------------------------------------------
 
 DIAGNOSTIC_RULES: list[tuple[str, str]] = [
+    (r"expected ';' after", "这里少了一个分号「;」"),
+    (r"use of undeclared identifier '([^']+)'", "「\\1」没有声明：请检查拼写或先声明再使用"),
     (r"expected .*';'.* before", "这里少了一个分号「;」（也可能是逗号）"),
     (r"expected ';' at end", "这一行声明少了一个分号「;」"),
     (r"expected ';' before", "这里少了一个分号「;」"),
@@ -603,7 +609,7 @@ DIAGNOSTIC_RULES: list[tuple[str, str]] = [
     (r"expected expression before", "这里缺一个值或表达式"),
     (r"invalid operands to binary", "这两个东西不能这样运算（类型不匹配）"),
     (r"expected identifier", "这里应该是一个名字"),
-    (r"conflicting types for '([^']+)'", "函数「\\1」前后的声明类型不一致"),
+    (r"conflicting types for '([^']+)'", "「\\1」前后的声明类型不一致"),
     (r"^(?:(?:'return'|return) with no value|non-void function '[^']+' should return a value)\b",
      "这个函数需要返回值，请在「返回」后写一个值"),
     (r"^(?:(?:'return'|return) with a value|void function '[^']+' should not return a value)\b",
@@ -613,8 +619,12 @@ DIAGNOSTIC_RULES: list[tuple[str, str]] = [
 ]
 
 _DIAG_LINE = re.compile(
-    r":(\d+):(?:(\d+):)?\s*(fatal error|error|warning|note):\s*(.*)$"
+    r"^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning|note):\s*(.*)$"
 )
+
+
+# 用虚拟文件名区分主程序和恰好叫 prog.c 的外部文件。
+_MAIN_UNIT = "<zhc-main>"
 
 
 def _find_compiler() -> str:
@@ -637,6 +647,13 @@ _GCC_QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
 
 def _translate_message(message: str) -> str | None:
     # 只规范化匹配用的副本；未知报错、--详细 和结构化 raw 保留原文。
+    # 文件名和用户写的 #error 内容不是编译器措辞，不替换其中的标点。
+    if message == "#error" or message.startswith("#error "):
+        return "预处理指令 #error：" + (message[6:].strip() or "源文件要求停止编译")
+    missing = re.fullmatch(r"(.+): No such file or directory", message) or re.fullmatch(
+        r"['‘](.+)['’] file not found", message)
+    if missing:
+        return f"找不到文件「{missing[1]}」：请检查文件名和包含路径。"
     message = message.translate(_GCC_QUOTES)
     for pattern, chinese in DIAGNOSTIC_RULES:
         match = re.search(pattern, message)
@@ -649,41 +666,57 @@ def _translate_message(message: str) -> str | None:
     return None
 
 
+def _unlocated_diagnostics(stderr: str) -> list[str]:
+    """链接器通常不给源文件行号。认得的翻译，其他实质性报错不能吞掉。"""
+    messages = []
+    for raw in stderr.splitlines():
+        if not raw.strip():
+            continue
+        symbol = re.search(r"undefined reference to [`'‘](.+?)['’](?:$|\s)", raw)
+        if not symbol:
+            symbol = re.search(r"(?:ld.lld|ld64.lld|lld-link)(?:\.exe)?: error: (?:undefined symbol|undefined reference): (.+)$", raw)
+        if symbol:
+            messages.append(f"链接失败：找不到「{symbol[1]}」的定义；请检查拼写和参与链接的文件。")
+        elif re.match(r"^Undefined symbols for architecture ", raw):
+            messages.append("链接失败：以下符号没有找到定义。")
+        elif re.match(r'^\s+"([^"]+)", referenced from:', raw):
+            messages.append("找不到符号「" + raw.split('"', 2)[1] + "」的定义。")
+        elif re.search(r"ld returned \d+ exit status|linker command failed with exit code", raw):
+            if not messages:
+                messages.append("链接失败（链接器原文）：" + raw)
+        elif not ("in function " in raw.lower() and raw.endswith(":")):
+            messages.append("编译器原文：" + raw)
+    return list(dict.fromkeys(messages)) or ["编译失败（编译器没有给出具体信息）。"]
+
+
 def _print_diagnostics(stderr: str, verbose: bool, source_text: str = "") -> None:
     source_lines = source_text.splitlines()
-    errors = 0
-    for raw_line in stderr.splitlines():
-        match = _DIAG_LINE.search(raw_line)
-        if not match:
-            continue
-        line_number, _column, kind, message = match.groups()
-        if "error" not in kind:
-            continue
-        errors += 1
-        chinese = _translate_message(message)
-        print(f"第 {line_number} 行：{chinese or message}", file=sys.stderr)
-
-        try:
-            index = int(line_number)
-        except ValueError:
-            index = 0
-        if 0 < index <= len(source_lines):
-            if "分号" in (chinese or "") and index > 1:
-                previous_line = source_lines[index - 2].strip()
-                if previous_line:
-                    print(f"    上一行 > {previous_line}", file=sys.stderr)
+    errors = parse_diagnostics(stderr)
+    for item in errors:
+        file, index = item["file"], item["line"]
+        is_main = file == _MAIN_UNIT
+        location = f"第 {index} 行" if is_main else f"{file} 第 {index} 行"
+        if not is_main and item["column"]:
+            location += f"第 {item['column']} 列"
+        message = item["message"] if item["message"] != item["raw"] else "编译器原文：" + item["raw"]
+        print(f"{location}：{message}", file=sys.stderr)
+        if is_main and 0 < index <= len(source_lines):
+            if index > 1 and "分号" in message and "before" in item["raw"]:
+                previous = source_lines[index - 2].strip()
+                if previous:
+                    print(f"    上一行 > {previous}", file=sys.stderr)
                     print("    （缺的分号通常在上一行末尾）", file=sys.stderr)
-            code_line = source_lines[index - 1].strip()
-            if code_line:
-                print(f"    > {code_line}", file=sys.stderr)
-
-        if verbose:
-            print(f"    （编译器原文：{message}）", file=sys.stderr)
-
+            current = source_lines[index - 1].strip()
+            if current:
+                print(f"    > {current}", file=sys.stderr)
     if errors:
-        print(f"编译失败，共 {errors} 个错误。", file=sys.stderr)
+        print(f"编译失败，共 {len(errors)} 个错误。", file=sys.stderr)
     else:
-        print("编译失败（没有识别出具体错误行）。", file=sys.stderr)
+        for message in _unlocated_diagnostics(stderr):
+            print(message, file=sys.stderr)
+    if verbose and stderr:
+        print("编译器完整原文：", file=sys.stderr)
+        print(stderr, end="" if stderr.endswith("\n") else "\n", file=sys.stderr)
 
 
 _INPUT_FUNCTIONS = {"scanf", "getchar", "fgets"}
@@ -798,7 +831,7 @@ def _compile_program(
     c_source: str, compiler: str, use_cache: bool = True, source_dir: str | None = None
 ) -> tuple[str | None, str | None, str | None, int, bool]:
     """返回 (exe, workdir, stderr, 退出码, 是否缓存命中)。"""
-    source = ('#line 1 "prog.c"\n' + c_source).encode("utf-8")
+    source = (f'#line 1 "{_MAIN_UNIT}"\n' + c_source).encode("utf-8")
     flags = [compiler, *COMPILE_FLAGS]
     key = None
     if use_cache:
@@ -899,12 +932,13 @@ def parse_diagnostics(stderr: str) -> list[dict]:
         match = _DIAG_LINE.search(raw_line)
         if not match:
             continue
-        line_number, column, kind, message = match.groups()
+        file, line_number, column, kind, message = match.groups()
         if "error" not in kind:
             continue
         chinese = _translate_message(message)
         items.append(
             {
+                "file": file,
                 "line": int(line_number),
                 "column": int(column) if column else 0,
                 "message": chinese or message,
@@ -962,18 +996,8 @@ def _prepare_source(source: str, use_cache: bool):
             errors = parse_diagnostics(compile_stderr or "")
             if errors:
                 message = errors[0]["message"]
-            elif "undefined reference to" in (compile_stderr or ""):
-                message = "链接失败：有函数没有实现，或者漏了「整数 主函数()」。检查一下名字拼写。"
-            elif "ld returned" in (compile_stderr or ""):
-                message = "链接失败：最后一步没通过，检查是不是漏了「整数 主函数()」。"
             else:
-                # 链接错误常常没有行号，把编译器最后一句原文兜出来
-                tail = [
-                    line.strip()
-                    for line in (compile_stderr or "").splitlines()
-                    if line.strip()
-                ]
-                message = tail[-1] if tail else "编译失败（编译器没有给出具体信息）"
+                message = "\n".join(_unlocated_diagnostics(compile_stderr or ""))
             result.update(
                 stage="编译",
                 errors=errors,

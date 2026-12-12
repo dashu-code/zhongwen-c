@@ -30,12 +30,36 @@ function execFileAsync(command, args, options = {}) {
   });
 }
 
+// 仅记住最近一次验证成功的解释器，不缓存程序、编译产物或输出。
+let verified;
+function interpreterKey(candidates, cwd) {
+  const env = Object.keys(process.env).filter(k =>
+    /^(?:PATH$|PATHEXT$|SYSTEMROOT$|VIRTUAL_ENV$|CONDA_PREFIX$|PYTHON|PY_|__PYVENV_LAUNCHER__)/i.test(k)
+  ).sort().map(k => [k, process.env[k]]);
+  return JSON.stringify([candidates, cwd || process.cwd(), env]);
+}
+
+function neverStarted(error) {
+  return error && ["ENOENT", "EACCES", "EPERM", "ENOEXEC", "ENOTDIR"].includes(error.code)
+    && String(error.syscall).startsWith("spawn");
+}
+
 async function execWithPython(args, options = {}) {
   const candidates =
     options.pythonCandidates && options.pythonCandidates.length
       ? options.pythonCandidates
       : DEFAULT_PYTHONS;
   let lastError = null;
+
+  const key = interpreterKey(candidates, options.cwd);
+  const execute = parts => execFileAsync(parts[0], [...parts.slice(1), ...args], { cwd: options.cwd });
+  if (verified && verified.key === key) {
+    const cached = verified;
+    const result = await execute(cached.parts);
+    // 已启动就绝不重跑；非零也可能是用户程序自己的退出码。
+    if (result.error && verified === cached) verified = undefined;
+    if (!neverStarted(result.error)) return { ...result, command: cached.candidate };
+  }
 
   for (const candidate of candidates) {
     const parts = parseCommand(candidate);
@@ -50,11 +74,9 @@ async function execWithPython(args, options = {}) {
       lastError = probe.error;
       continue;
     }
-    const result = await execFileAsync(
-      parts[0],
-      [...parts.slice(1), ...args],
-      { cwd: options.cwd }
-    );
+    const result = await execute(parts);
+    if (neverStarted(result.error)) { lastError = result.error; continue; }
+    if (!result.error) verified = { key, parts, candidate };
     return { ...result, command: candidate };
   }
 

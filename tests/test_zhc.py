@@ -2,10 +2,12 @@
 """zhc 词法器的最小测试集。运行：python tests/test_zhc.py"""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 import pathlib
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -15,6 +17,13 @@ import zhc  # noqa: E402
 
 
 class 翻译测试(unittest.TestCase):
+    def test_行首块注释在两遍扫描中都等价于空格(self):
+        for prefix in ("/* 注释 */", "/* 一\n二 */ /* 三 */", "／＊ 全角\n ＊／"):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(zhc.translate(prefix + " ＃包含《输入输出。头文件》").endswith(" #include<stdio.h>"))
+                self.assertNotIn("#include", zhc.translate("int a; " + prefix + " #包含《输入输出。头文件》"))
+        self.assertIn("#define X /* 注释\n*/ 1", zhc.translate("#定义 X /* 注释\n*/ 1"))
+
     def test_基本关键字(self):
         self.assertEqual(zhc.translate("整数 a = 1;"), "int a = 1;")
 
@@ -251,6 +260,34 @@ class 翻译测试(unittest.TestCase):
 
 
 class 诊断测试(unittest.TestCase):
+    def test_来源位置与主程序摘行不能串用(self):
+        import contextlib
+        import io
+
+        for file, position, column in [(r"C:\项目 A\prog.c", "2:4", 4), ("prog.c", "2", 0)]:
+            with self.subTest(file=file):
+                raw = "expected ';' before 'return'"
+                stderr = f"{file}:{position}: error: {raw}"
+                [item] = zhc.parse_diagnostics(stderr)
+                self.assertEqual((item["file"], item["line"], item["column"], item["raw"]), (file, 2, column, raw))
+                out = io.StringIO()
+                with contextlib.redirect_stderr(out):
+                    zhc._print_diagnostics(stderr, False, "错误摘行一\n错误摘行二")
+                self.assertIn(f"{file} 第 2 行", out.getvalue())
+                self.assertNotIn("错误摘行", out.getvalue())
+
+    def test_未定位诊断保留符号或原文(self):
+        for left, right in [("`", "'"), ("'", "'"), ("‘", "’")]:
+            raw = f"ld: x.o: undefined reference to {left}加分{right}\ncollect2: error: ld returned 1 exit status"
+            [msg] = zhc._unlocated_diagnostics(raw)
+            self.assertIn("找不到「加分」的定义", msg)
+        for raw in ['ld.lld: error: undefined symbol: 加分', 'Undefined symbols for architecture arm64:\n  "_加分", referenced from:']:
+            self.assertIn("加分」的定义", "\n".join(zhc._unlocated_diagnostics(raw)))
+        self.assertEqual(zhc._unlocated_diagnostics("ld: unknown ‘苹果’"), ["编译器原文：ld: unknown ‘苹果’"])
+        self.assertIn("‘苹果’", zhc._translate_message("#error ‘苹果’"))
+        for raw in ["苹果.h: No such file or directory", "'苹果.h' file not found"]:
+            self.assertIn("找不到文件「苹果.h」", zhc._translate_message(raw))
+
     def test_缺分号在两种引号下都有中文和上下文(self):
         import contextlib
         import io
@@ -258,7 +295,7 @@ class 诊断测试(unittest.TestCase):
         for left, right in [("'", "'"), ("‘", "’")]:
             with self.subTest(left=left):
                 raw = f"expected {left},{right} or {left};{right} before {left}printf{right}"
-                stderr = "prog.c:6:5: error: " + raw
+                stderr = f"{zhc._MAIN_UNIT}:6:5: error: " + raw
                 [item] = zhc.parse_diagnostics(stderr)
                 self.assertIn("少了一个分号", item["message"])
                 self.assertEqual((item["line"], item["column"], item["raw"]), (6, 5, raw))
@@ -266,7 +303,41 @@ class 诊断测试(unittest.TestCase):
                 with contextlib.redirect_stderr(out):
                     zhc._print_diagnostics(stderr, True, "\n" * 4 + "整数 a = 1\n打印();")
                 self.assertIn("上一行 > 整数 a = 1", out.getvalue())
-                self.assertIn("编译器原文：" + raw, out.getvalue())
+                self.assertIn(stderr, out.getvalue())
+
+    def test_返回值诊断不能把有值与无值说反(self):
+        for token in ("return", "'return'", "‘return’"):
+            for detail, expected in (
+                ("with no value, in function returning non-void", "这个函数需要返回值"),
+                ("with a value, in function returning void", "这个函数不应返回值"),
+            ):
+                with self.subTest(token=token, detail=detail):
+                    raw = f"{token} {detail} [-Wreturn-mismatch]"
+                    [item] = zhc.parse_diagnostics("prog.c:2:3: error: " + raw)
+                    self.assertIn(expected, item["message"])
+                    self.assertEqual(item["raw"], raw)
+
+    def test_clang返回值诊断(self):
+        for raw, expected in (
+            ("non-void function 'main' should return a value [-Wreturn-type]", "这个函数需要返回值"),
+            ("void function 'f' should not return a value [-Wreturn-type]", "这个函数不应返回值"),
+        ):
+            with self.subTest(raw=raw):
+                [item] = zhc.parse_diagnostics("prog.c:1:2: error: " + raw)
+                self.assertIn(expected, item["message"])
+                self.assertEqual(item["raw"], raw)
+
+    def test_真实编译器返回值诊断(self):
+        # 旧 GCC 可只发警告；只在测试中升级，保证两种情况都走真实错误处理路径。
+        with mock.patch.object(zhc, "COMPILE_FLAGS", [*zhc.COMPILE_FLAGS, "-Werror"]):
+            for source, expected in (
+                ("整数 主函数(){ 返回; }", "这个函数需要返回值"),
+                ("空 f(){ 返回 1; } 整数 主函数(){ 返回 0; }", "这个函数不应返回值"),
+            ):
+                with self.subTest(source=source):
+                    result = zhc.run_source(source, use_cache=False)
+                    self.assertEqual(result["stage"], "编译")
+                    self.assertIn(expected, result["message"])
 
     def test_未知报错保留原始引号(self):
         text = "unrecognized example ‘苹果’"
@@ -406,13 +477,124 @@ class 编译测试(unittest.TestCase):
         else:
             self.assertEqual(flags, {})
 
+    def test_快速试跑仅复用本会话且重新读取输入(self):
+        code = '#包含 <输入输出文件>\n整数 主函数(){整数 x=0; 输入("%d", &x); 输出("%d",x); 返回 0;}'
+        session = zhc.DesktopRuns()
+        self.addCleanup(session.close)
+        folders = []
+        compile_program = zhc._compile_program
+        def track(*args):
+            built = compile_program(*args)
+            if built[1]: folders.append(pathlib.Path(built[1]))
+            return built
+        with mock.patch.object(zhc, "_compile_program", side_effect=track) as cc:
+            first = session.run(code, "11", quick=True)
+            self.assertEqual((first["output"], first["reused"]), ("11", False))
+            with mock.patch.object(zhc, "_find_compiler", side_effect=AssertionError("不应调用编译器")):
+                hit = session.run(code, "42", quick=True)
+            self.assertEqual((hit["output"], hit["reused"], hit["cached"]), ("42", True, False))
+            self.assertEqual(cc.call_count, 1)
+            other = zhc.DesktopRuns()
+            try:
+                independent = other.run(code, "13", quick=True)
+                self.assertEqual((independent["output"], independent["reused"]), ("13", False))
+            finally:
+                other.close()
+            self.assertEqual(cc.call_count, 2)
+            changed = session.run(code.replace('返回 0', '返回 7'), "8", quick=True)
+            self.assertEqual((changed["output"], changed["returncode"], changed["reused"]), ("8", 7, False))
+            self.assertFalse(folders[0].exists())
+            bad = session.run("整数 主函数(){ 整数 x = ; }", "", quick=True)
+            self.assertEqual(bad["stage"], "编译")
+            self.assertFalse(any(p.exists() for p in folders))
+            again = session.run(code, "4", quick=True)
+            self.assertEqual((again["output"], again["reused"]), ("4", False))
+        session.close()
+        self.assertFalse(any(p.exists() for p in folders))
+
+    def test_停笔只构建不执行且出错不跑旧程序(self):
+        session = zhc.DesktopRuns()
+        self.addCleanup(session.close)
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            marker = pathlib.Path(os.path.relpath(folder)) / "ran"
+            code = f'#include <stdio.h>\nint main(){{FILE *f=fopen("{marker.as_posix()}", "w"); return f ? fclose(f) : 1;}}'
+            self.assertEqual(session.prepare(code), {"ok": True})
+            self.assertFalse(marker.exists(), "预编译不能执行程序")
+            result = session.run(code, quick=True)
+            self.assertTrue(result["reused"] and result["ok"])
+            self.assertTrue(marker.is_file())
+            marker.unlink()
+            bad = "int main(){return missing_name;}"
+            with mock.patch.object(zhc, "_compile_program", wraps=zhc._compile_program) as cc:
+                self.assertEqual(session.prepare(bad), {"ok": False})
+                self.assertEqual(session.run(bad, quick=True)["stage"], "编译")
+                self.assertEqual(cc.call_count, 1)
+            self.assertFalse(marker.exists())
+            self.assertFalse(session.run(code, quick=True)["reused"])
+            self.assertTrue(marker.is_file())
+
+    def test_预编译中点运行只构建一次(self):
+        session = zhc.DesktopRuns()
+        self.addCleanup(session.close)
+        code = "int main(){return 7;}"
+        entered, resume = threading.Event(), threading.Event()
+        original = zhc._compile_program
+
+        def slow(*args):
+            entered.set()
+            self.assertTrue(resume.wait(10))
+            return original(*args)
+
+        with mock.patch.object(zhc, "_compile_program", side_effect=slow) as cc, ThreadPoolExecutor(2) as pool:
+            prep = pool.submit(session.prepare, code)
+            try:
+                self.assertTrue(entered.wait(10))
+                self.assertTrue(session.prepare("int main(){return 8;}")["busy"])
+                run = pool.submit(session.run, code, quick=True)
+            finally:
+                resume.set()
+            self.assertTrue(prep.result()["ok"])
+            result = run.result()
+            self.assertEqual((result["reused"], result["returncode"], cc.call_count), (True, 7, 1))
+
+    def test_快速试跑与外部头文件刷新(self):
+        session = zhc.DesktopRuns()
+        self.addCleanup(session.close)
+        source = '#include <score.h>\nint main(){return SCORE;}'
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, CPATH=tmp):
+            header = pathlib.Path(tmp) / "score.h"
+            header.write_text("#define SCORE 1", encoding="ascii")
+            self.assertEqual(session.run(source, quick=True)["returncode"], 1)
+            header.write_text("#define SCORE 2", encoding="ascii")
+            frozen = session.run(source, quick=True)
+            self.assertEqual((frozen["returncode"], frozen["reused"]), (1, True))
+            with mock.patch.object(zhc, "CACHE_DIR", str(pathlib.Path(tmp) / "cache")):
+                fresh = session.run(source)
+            self.assertEqual((fresh["returncode"], fresh["reused"]), (2, False))
+            again = session.run(source, quick=True)
+            self.assertEqual((again["returncode"], again["reused"]), (2, False))
+
     def test_run_source_成功(self):
         result = zhc.run_source(
             '#包含 <输入输出文件>\n整数 主函数() { 输出("hi\\n"); 返回 0; }\n'
         )
         self.assertTrue(result["ok"])
+        self.assertEqual((result["stage"], result["returncode"]), ("完成", 0))
         self.assertEqual(result["output"], "hi\n")
         self.assertIn("printf", result["c_code"])
+
+    def test_run_source_超时保留已捕获输出但没有退出码(self):
+        import subprocess
+
+        timeout = subprocess.TimeoutExpired("prog", 10, output=b"before\r\n", stderr=b"slow\n")
+        with mock.patch.object(zhc, "_find_compiler", return_value="gcc"), \
+                mock.patch.object(zhc, "_compile_program", return_value=("prog", None, None, 0, False)), \
+                mock.patch.object(subprocess, "run", side_effect=timeout):
+            result = zhc.run_source("整数 主函数(){返回 0;}")
+        self.assertFalse(result["ok"])
+        self.assertEqual((result["stage"], result["returncode"]), ("运行", None))
+        self.assertIn("超过 10 秒", result["message"])
+        self.assertEqual((result["output"], result["stderr"]), ("before\n", "slow\n"))
 
     def test_run_source_语法错误(self):
         result = zhc.run_source("整数 主函数() { 整数 a = 1 }\n")

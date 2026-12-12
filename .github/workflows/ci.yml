@@ -30,3 +30,52 @@ jobs:
           python tools/检查安装包.py
       - name: 跑测试
         run: python tools/跑测试.py
+
+  gcc10:
+    name: VSIX / GCC 10 中文标识符
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 15
+    steps:
+      - name: 安装 GCC 10 并让运行器实际选中它
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git gcc-10 libc6-dev python3 xz-utils
+          ln -s /usr/bin/gcc-10 /usr/local/bin/gcc
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: 打包并验证中文函数名和变量名
+        run: |
+          python3 tools/打包扩展.py
+          python3 tests/compat_vsix.py gcc10
+
+  windows-gbk:
+    name: VSIX / Windows GBK 输入与输出
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'  # 打包和测试日志；被测扩展子进程单独设置为 GBK。
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: 确认可用的 Windows GCC（镜像未预装时才安装）
+        shell: pwsh
+        run: |
+          if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
+            choco install mingw --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gcc --version
+      - name: 打包扩展
+        run: python tools/打包扩展.py
+      - name: 用本机 Windows Python、Node 和 GCC 验证 GBK 管道
+        run: python tests/compat_vsix.py windows-gbk

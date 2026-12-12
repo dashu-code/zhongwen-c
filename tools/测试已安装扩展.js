@@ -45,6 +45,7 @@ const panel = {
 };
 
 const mockVscode = {
+  CancellationTokenSource: class { token = {}; cancel() { this.token.isCancellationRequested = true; } dispose() {} },
   CompletionItemKind: { TypeParameter: 1, Keyword: 2, Function: 3, Constant: 4, Snippet: 5, Text: 6 },
   StatusBarAlignment: { Left: 1, Right: 2 },
   ViewColumn: { Beside: 2 },
@@ -83,6 +84,7 @@ const mockVscode = {
     createOutputChannel: () => ({
       clear() {},
       show() {},
+      append() {},
       appendLine() {},
       dispose() {},
     }),

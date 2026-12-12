@@ -4,11 +4,13 @@
 
 源码：<https://github.com/dashu-code/zhongwen-c>
 
+本项目只以 **VS Code 扩展**的形式开发和发布，不需要另开独立桌面程序。
+
 ## 三步开始
 
 1. **装扩展**：按 `Ctrl+Shift+X` 打开扩展面板，搜 **中文 C**（或 `zhongwen-code.zhc`），点 **Install**。
 2. **重载窗口**：`Ctrl+Shift+P` → `Developer: Reload Window`。
-3. **写第一个程序**：`Ctrl+Shift+P` → 「中文 C: 新建示例文件」→ 按 `Ctrl+S` 保存成 `.zhc` → 点编辑器右上角 ▶（或按 `Ctrl+Enter`）。
+3. **写第一个程序**：`Ctrl+Shift+P` → 「中文 C: 新建示例文件」→ 按 `Ctrl+S` 保存成 `.zhc` → 点编辑器右上角的「中」（运行当前文件）（或按 `Ctrl+Enter`）。
 
 完整步骤见 [教程.md](教程.md)。
 
@@ -37,7 +39,6 @@
 | 中英混写 | 可用 |
 | 常见编译错误翻成中文 | 可用 |
 | 导出标准 C | 可用 |
-| 桌面版 exe（可选） | 可用 |
 | 自己的语法分析器 | 未做 |
 
 ## 课程
@@ -59,7 +60,7 @@
 - `我的中文C/` —— 四个起步程序
 - `examples/` —— 十一个示例
 - `tests/`、`tools/` —— 测试与复盘工具
-- `app.py`、`ui.html` —— 桌面版（可选）
+- `app.py`、`ui.html` —— 历史桌面原型，仅保留，不是扩展入口
 
 ## 开发者
 

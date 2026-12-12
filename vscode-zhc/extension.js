@@ -5,7 +5,8 @@ const path = require("path");
 const data = require("./data.json");
 const runner = require("./runner");
 
-let extensionContext;
+let runGeneration = 0;
+let pendingInput;
 let outputChannel;
 
 const STARTER = [
@@ -145,12 +146,11 @@ function workspaceFolders() {
   );
 }
 
-function activeFileRoot() {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor || editor.document.uri.scheme !== "file") {
+function fileRoot(uri) {
+  if (uri.scheme !== "file") {
     return undefined;
   }
-  const file = editor.document.uri.fsPath;
+  const file = uri.fsPath;
   for (const root of workspaceFolders()) {
     if (file === root || file.startsWith(root + path.sep)) {
       return root;
@@ -175,8 +175,8 @@ function firstExistingFile(candidates) {
   return undefined;
 }
 
-function resolveScript(context) {
-  const config = vscode.workspace.getConfiguration("zhc");
+function resolveScript(context, uri) {
+  const config = vscode.workspace.getConfiguration("zhc", uri);
   const configured = String(config.get("script", "") || "").trim();
   const candidates = [];
 
@@ -184,7 +184,7 @@ function resolveScript(context) {
     if (path.isAbsolute(configured)) {
       candidates.push(configured);
     } else {
-      const root = activeFileRoot() || workspaceFolders()[0];
+      const root = fileRoot(uri) || workspaceFolders()[0];
       if (root) {
         candidates.push(path.join(root, configured));
       }
@@ -192,7 +192,7 @@ function resolveScript(context) {
     }
   }
 
-  const activeRoot = activeFileRoot();
+  const activeRoot = fileRoot(uri);
   if (activeRoot) {
     candidates.push(path.join(activeRoot, "zhc.py"));
   }
@@ -204,7 +204,7 @@ function resolveScript(context) {
   return firstExistingFile(candidates) || candidates[candidates.length - 1];
 }
 
-function runCwd(script, file) {
+function runCwd(script, uri) {
   if (script) {
     const scriptRoot = path.dirname(script);
     for (const root of workspaceFolders()) {
@@ -213,12 +213,12 @@ function runCwd(script, file) {
       }
     }
   }
-  return activeFileRoot() || path.dirname(file);
+  return fileRoot(uri) || path.dirname(uri.fsPath);
 }
 
-function pythonCandidates() {
+function pythonCandidates(uri) {
   const configured = String(
-    vscode.workspace.getConfiguration("zhc").get("python", "") || ""
+    vscode.workspace.getConfiguration("zhc", uri).get("python", "") || ""
   ).trim();
   return configured ? [configured] : undefined;
 }
@@ -345,13 +345,25 @@ for (let i = 0; i < 26; i += 1) {
 }
 const ON_TYPE_TRIGGERS = Object.keys(TO_ASCII);
 
-function insideStringOrComment(text) {
+// null 表示光标仍在注释/字符串内。已结束的块注释是空白，不引入逻辑换行。
+function codeLineBefore(text) {
+  let prefix = "", start = 0;
   for (let i = 0; i < text.length;) {
     const end = protectedEnd(text, i);
-    if (end < 0) return true;
-    i = end || i + 1;
+    if (end < 0) return null;
+    if (end) {
+      prefix += text.slice(start, i) + (QUOTES.has(text[i]) ? "@" : " ");
+      start = i = end;
+    } else {
+      if (text[i] === "\n") { prefix = ""; start = i + 1; }
+      i++;
+    }
   }
-  return false;
+  return prefix + text.slice(start);
+}
+
+function insideStringOrComment(text) {
+  return codeLineBefore(text) === null;
 }
 
 function onTypeFormatting(document, position) {
@@ -370,9 +382,10 @@ function onTypeFormatting(document, position) {
   }
   const before = text.slice(0, startOffset);
   // 头文件名中的「。」是别名的一部分，不是分号。
-  const line = before.slice(before.lastIndexOf("\n") + 1);
+  const line = codeLineBefore(before);
+  if (line === null) return [];
   const header = /^\s*[＃#]\s*(?:包含|include)\s*([<＜《〈])[^>＞》〉]*$/u.exec(line);
-  if (insideStringOrComment(before) || (header && !(header[1] === "<" && TO_ASCII[typed] === ">"))) {
+  if (header && !(header[1] === "<" && TO_ASCII[typed] === ">")) {
     return [];
   }
 
@@ -444,11 +457,14 @@ function renderResult(channel, result) {
   channel.appendLine((ok ? "✓ 运行完成" : "✗ 运行失败") + duration + code);
   channel.appendLine("");
 
-  const text = [result.stdout || "", result.stderr || ""]
-    .filter((part) => part.trim())
-    .join("\n")
-    .trim();
-  channel.appendLine(text || "（没有输出）");
+  const { stdout, stderr } = result;
+  if (!stdout && !stderr) channel.appendLine("（没有输出）");
+  if (stdout) channel.append(stdout);
+  if (stdout && stderr) {
+    if (!stdout.endsWith("\n")) channel.append("\n");
+    channel.appendLine("── 标准错误 ──");
+  }
+  if (stderr) channel.append(stderr);
 }
 
 async function runCurrentFile(context) {
@@ -463,50 +479,58 @@ async function runCurrentFile(context) {
     return;
   }
 
-  if (!(await editor.document.save())) return;
-  const file = editor.document.uri.fsPath;
-
-  let stdinText;
-  if (needsInput(editor.document.getText())) {
-    stdinText = await vscode.window.showInputBox({
-      prompt: "这个程序要读键盘：输入什么？多个值用空格隔开",
-      placeHolder: "例如 12",
-      ignoreFocusOut: true,
-    });
-    if (stdinText === undefined) {
-      return;
-    }
-  }
-
+  // 在第一个 await 前确定归属。旧进程可自行结束，但不再动新面板。
+  const generation = ++runGeneration;
+  if (pendingInput) pendingInput.cancel();
+  const { document } = editor;
+  const uri = document.uri;
+  const file = uri.fsPath;
   const channel = getOutput();
   channel.clear();
   channel.show(true);
   channel.appendLine("▶ 运行 " + path.basename(file));
-
-  const script = resolveScript(context);
-  if (!fs.existsSync(script)) {
-    channel.appendLine("");
-    channel.appendLine(
-      "✗ 找不到 zhc.py：扩展安装不完整，请重新安装中文 C。"
-    );
-    vscode.window.showErrorMessage(
-      "找不到 zhc.py：扩展安装不完整，请重新安装中文 C。"
-    );
-    return;
-  }
-
   try {
+    const saved = await document.save();
+    if (generation !== runGeneration) return;
+    if (!saved) {
+      channel.appendLine("文件未保存，已取消运行。");
+      return;
+    }
+    let stdinText;
+    if (needsInput(document.getText())) {
+      const prompt = new vscode.CancellationTokenSource();
+      pendingInput = prompt;
+      try {
+        stdinText = await vscode.window.showInputBox({
+          prompt: "这个程序要读键盘：输入什么？多个值用空格隔开",
+          placeHolder: "例如 12", ignoreFocusOut: true,
+        }, prompt.token);
+      } finally {
+        if (pendingInput === prompt) pendingInput = undefined;
+        prompt.dispose();
+      }
+      if (generation !== runGeneration) return;
+      if (stdinText === undefined) {
+        channel.appendLine("已取消运行。");
+        return;
+      }
+    }
+    const script = resolveScript(context, uri);
+    if (!fs.existsSync(script)) {
+      const message = "找不到 zhc.py：扩展安装不完整，请重新安装中文 C。";
+      channel.appendLine("✗ " + message);
+      vscode.window.showErrorMessage(message);
+      return;
+    }
     const result = await runner.runFile(file, script, {
-      cwd: runCwd(script, file),
-      pythonCandidates: pythonCandidates(),
-      stdinText,
+      cwd: runCwd(script, uri), pythonCandidates: pythonCandidates(uri), stdinText,
     });
+    if (generation !== runGeneration) return;
     channel.appendLine("");
     renderResult(channel, result);
   } catch (error) {
-    channel.appendLine("");
-    channel.appendLine("✗ 运行器出错");
-    channel.appendLine(String(error));
+    if (generation !== runGeneration) return;
+    channel.appendLine("✗ 运行器出错：" + String(error));
   }
 }
 
@@ -524,7 +548,7 @@ async function translateCurrentFile(context) {
 
   if (!(await editor.document.save())) return;
   const file = editor.document.uri.fsPath;
-  const script = resolveScript(context);
+  const script = resolveScript(context, editor.document.uri);
   if (!fs.existsSync(script)) {
     vscode.window.showErrorMessage(
       "找不到 zhc.py：扩展安装不完整，请重新安装中文 C。"
@@ -532,8 +556,8 @@ async function translateCurrentFile(context) {
     return;
   }
   const result = await runner.translateFile(file, script, {
-    cwd: runCwd(script, file),
-    pythonCandidates: pythonCandidates(),
+    cwd: runCwd(script, editor.document.uri),
+    pythonCandidates: pythonCandidates(editor.document.uri),
   });
 
   if (result.missingPython) {
@@ -566,8 +590,6 @@ async function newFile() {
 }
 
 function activate(context) {
-  extensionContext = context;
-
   const status = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
     100
@@ -622,6 +644,8 @@ function activate(context) {
 }
 
 function deactivate() {
+  ++runGeneration;
+  if (pendingInput) pendingInput.cancel();
   if (outputChannel) {
     outputChannel.dispose();
     outputChannel = undefined;
