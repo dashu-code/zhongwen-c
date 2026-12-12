@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""中文 C（zhc）0.6.9 —— 词法翻译器
+"""中文 C（zhc）1.0.0 —— 词法翻译器
 
 把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
 中英可以混写，翻译结果直接交给 gcc / clang。
@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
 import hashlib
 import os
 import re
@@ -20,9 +21,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
-VERSION = "0.6.9"
+VERSION = "1.0.0"
 CACHE_VERSION = "3"
 CACHE_LIMIT = 200
 COMPILE_FLAGS = [
@@ -602,8 +604,10 @@ DIAGNOSTIC_RULES: list[tuple[str, str]] = [
     (r"invalid operands to binary", "这两个东西不能这样运算（类型不匹配）"),
     (r"expected identifier", "这里应该是一个名字"),
     (r"conflicting types for '([^']+)'", "函数「\\1」前后的声明类型不一致"),
-    (r"return with no value", "这个函数不需要返回值，但「返回」后面写了东西"),
-    (r"return with a value", "这个函数要返回值，但「返回」后面没写东西"),
+    (r"^(?:(?:'return'|return) with no value|non-void function '[^']+' should return a value)\b",
+     "这个函数需要返回值，请在「返回」后写一个值"),
+    (r"^(?:(?:'return'|return) with a value|void function '[^']+' should not return a value)\b",
+     "这个函数不应返回值，请改成「返回;」"),
     (r"assignment makes integer from pointer", "把指针当成整数赋值了"),
     (r"unterminated comment", "注释没有结束"),
 ]
@@ -910,11 +914,9 @@ def parse_diagnostics(stderr: str) -> list[dict]:
     return items
 
 
-def run_source(
-    source: str, stdin_text: str | None = None, use_cache: bool = True
-) -> dict:
-    """给界面用的结构化运行接口：翻译 → 编译 → 运行，全程不打印。"""
-    started = time.perf_counter()
+@contextmanager
+def _prepare_source(source: str, use_cache: bool):
+    """给出 (编译结果模板, 可执行文件)，离开上下文时回收本次编译目录。"""
     result: dict = {
         "ok": False,
         "stage": "",
@@ -936,9 +938,9 @@ def run_source(
             stage="翻译",
             line=error.line,
             message=error.message,
-            duration=round(time.perf_counter() - started, 2),
         )
-        return result
+        yield result, None
+        return
 
     result["c_code"] = c_code
 
@@ -948,42 +950,46 @@ def run_source(
         result.update(
             stage="编译",
             message=error.message,
-            duration=round(time.perf_counter() - started, 2),
         )
-        return result
+        yield result, None
+        return
 
     exe_path, workdir, compile_stderr, _compile_code, cached = _compile_program(
         c_code, compiler, use_cache
     )
-    if exe_path is None:
-        errors = parse_diagnostics(compile_stderr or "")
-        if errors:
-            message = errors[0]["message"]
-        elif "undefined reference to" in (compile_stderr or ""):
-            message = "链接失败：有函数没有实现，或者漏了「整数 主函数()」。检查一下名字拼写。"
-        elif "ld returned" in (compile_stderr or ""):
-            message = "链接失败：最后一步没通过，检查是不是漏了「整数 主函数()」。"
-        else:
-            # 链接错误常常没有行号，把编译器最后一句原文兜出来
-            tail = [
-                line.strip()
-                for line in (compile_stderr or "").splitlines()
-                if line.strip()
-            ]
-            message = tail[-1] if tail else "编译失败（编译器没有给出具体信息）"
-        result.update(
-            stage="编译",
-            errors=errors,
-            message=message,
-            duration=round(time.perf_counter() - started, 2),
-        )
+    try:
+        if exe_path is None:
+            errors = parse_diagnostics(compile_stderr or "")
+            if errors:
+                message = errors[0]["message"]
+            elif "undefined reference to" in (compile_stderr or ""):
+                message = "链接失败：有函数没有实现，或者漏了「整数 主函数()」。检查一下名字拼写。"
+            elif "ld returned" in (compile_stderr or ""):
+                message = "链接失败：最后一步没通过，检查是不是漏了「整数 主函数()」。"
+            else:
+                # 链接错误常常没有行号，把编译器最后一句原文兜出来
+                tail = [
+                    line.strip()
+                    for line in (compile_stderr or "").splitlines()
+                    if line.strip()
+                ]
+                message = tail[-1] if tail else "编译失败（编译器没有给出具体信息）"
+            result.update(
+                stage="编译",
+                errors=errors,
+                message=message,
+            )
+        result["cached"] = cached
+        yield result, exe_path
+    finally:
         if workdir:
             shutil.rmtree(workdir, ignore_errors=True)
-        return result
 
-    result["cached"] = cached
 
-    try:
+def _execute_prepared(prepared, stdin_text: str | None, started: float, reused: bool = False) -> dict:
+    template, exe_path = prepared
+    result = dict(template, reused=reused)
+    if exe_path is not None:
         try:
             run = subprocess.run(
                 [exe_path],
@@ -992,26 +998,95 @@ def run_source(
                 timeout=10,
                 **_hidden_window(),
             )
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as error:
             result.update(
                 stage="运行",
+                output=normalize_newlines(decode_output(error.stdout or b"")),
+                stderr=normalize_newlines(decode_output(error.stderr or b"")),
                 message="程序运行超过 10 秒：可能是死循环，或一直在等输入。",
-                duration=round(time.perf_counter() - started, 2),
             )
-            return result
+        else:
+            result.update(
+                ok=run.returncode == 0,
+                stage="完成" if run.returncode == 0 else "运行",
+                message="" if run.returncode == 0 else f"程序以非零退出码 {run.returncode} 结束。",
+                output=normalize_newlines(decode_output(run.stdout)),
+                stderr=normalize_newlines(decode_output(run.stderr)),
+                returncode=run.returncode,
+            )
+    result["duration"] = round(time.perf_counter() - started, 2)
+    return result
 
-        result.update(
-            ok=True,
-            stage="完成",
-            output=normalize_newlines(decode_output(run.stdout)),
-            stderr=normalize_newlines(decode_output(run.stderr)),
-            returncode=run.returncode,
-            duration=round(time.perf_counter() - started, 2),
-        )
-        return result
-    finally:
-        if workdir:
-            shutil.rmtree(workdir, ignore_errors=True)
+
+def run_source(source: str, stdin_text: str | None = None, use_cache: bool = True) -> dict:
+    """单次运行：翻译 → 编译或缓存检查 → 执行，不保留会话程序。"""
+    started = time.perf_counter()
+    with _prepare_source(source, use_cache) as prepared:
+        return _execute_prepared(prepared, stdin_text, started)
+
+
+class DesktopRuns:
+    """快速试跑显式复用一次构建，不冒充已重新验证头文件的编译缓存。"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._lease = ExitStack()
+        self._source = None
+        self._prepared = None
+        self._closed = False
+
+    def _discard(self):
+        self._source = self._prepared = None
+        self._lease.close()
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._discard()
+
+    def _quick_build(self, source: str):
+        # 调用方持锁直至用完可执行文件；相同源码在预编译和运行间共享构建。
+        if self._prepared and self._source == source:
+            if self._prepared[1] is None:
+                # 交给紧接着的请求一次真实诊断，不必再编一遍同一份错误草稿。
+                failed = self._prepared
+                self._discard()
+                return failed, False
+            if os.path.isfile(self._prepared[1]):
+                return self._prepared, True
+        self._discard()
+        prepared = self._lease.enter_context(_prepare_source(source, use_cache=False))
+        if prepared[1] is None:
+            self._discard()
+        else:
+            self._source, self._prepared = source, prepared
+        return prepared, False
+
+    def prepare(self, source: str) -> dict:
+        # 后台任务不排队，不让旧草稿在一次主动运行后才开始编译。
+        if not self._lock.acquire(blocking=False):
+            return {"ok": False, "busy": True}
+        try:
+            if self._closed:
+                raise RuntimeError("运行会话已关闭")
+            prepared, _ = self._quick_build(source)
+            if prepared[1] is None:
+                self._source, self._prepared = source, prepared
+            return {"ok": prepared[1] is not None}
+        finally:
+            self._lock.release()
+
+    def run(self, source: str, stdin_text: str | None = None, *, use_cache=True, quick=False) -> dict:
+        started = time.perf_counter()
+        # 不允许并发请求在一个程序仍执行时删除它。普通运行有独立的编译目录。
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("运行会话已关闭")
+            if quick:
+                prepared, reused = self._quick_build(source)
+                return _execute_prepared(prepared, stdin_text, started, reused)
+            self._discard()
+        return run_source(source, stdin_text, use_cache)
 
 
 # ---------------------------------------------------------------------------
