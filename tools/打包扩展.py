@@ -61,7 +61,7 @@ with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
     archive.writestr("[Content_Types].xml", content_types)
     archive.writestr("extension.vsixmanifest", manifest)
     # 只发布运行所需文件；安装开发依赖后也不能将 node_modules 或测试夹具打入。
-    for name in ("package.json", "README.md", "LICENSE", "CHANGELOG.md", "extension.js", "runner.js",
+    for name in ("package.json", "README.md", "LICENSE", "CHANGELOG.md", "extension.js", "runner.js", "setup.js",
                  "zhc.py", "data.json", "language-configuration.json", "syntaxes/zhc.tmLanguage.json",
                  "media/icon.png", "media/run.png"):
         archive.write(EXT / name, "extension/" + name)

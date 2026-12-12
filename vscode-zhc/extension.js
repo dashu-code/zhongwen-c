@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const data = require("./data.json");
 const runner = require("./runner");
+const setup = require("./setup");
 
 let runGeneration = 0;
 let pendingInput;
@@ -221,6 +222,62 @@ function pythonCandidates(uri) {
     vscode.workspace.getConfiguration("zhc", uri).get("python", "") || ""
   ).trim();
   return configured ? [configured] : undefined;
+}
+
+function setupRoot(context) {
+  if (process.platform !== 'win32' || process.arch !== 'x64' || vscode.env?.remoteName ||
+      context.globalStorageUri?.scheme !== 'file') return undefined;
+  return path.join(context.globalStorageUri.fsPath, 'toolchain');
+}
+
+function runtimeOptions(context, uri) {
+  const root = setupRoot(context), configured = pythonCandidates(uri);
+  return root ? setup.runtime(root, configured) : { pythonCandidates: configured };
+}
+
+const ready = new Set(), configuring = new Map();
+function ensureTools(context, uri, explicit = false) {
+  const root = setupRoot(context);
+  if (!root) {
+    if (explicit) vscode.window.showInformationMessage('一键配置仅支持本机 Windows x64 版 VS Code。其他环境请手动准备 Python 和 C 编译器。');
+    return Promise.resolve(!explicit);
+  }
+  if (!vscode.workspace.isTrusted) {
+    vscode.window.showWarningMessage('当前是受限模式，未安装或运行工具。请仅在自己创建或信任的文件夹中配置。');
+    return Promise.resolve(false);
+  }
+  const configured = pythonCandidates(uri), key = JSON.stringify([root, configured]);
+  if (!explicit && ready.has(key)) return Promise.resolve(true);
+  if (configuring.has(key)) return configuring.get(key);
+  ready.delete(key);
+  const task = Promise.resolve(vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
+    title: '中文 C：配置编程环境', cancellable: true }, async (progress, token) => {
+    const controller = new AbortController();
+    const cancel = token.onCancellationRequested(() => controller.abort());
+    try {
+      const ok = await setup.configure({ root, configured, script: context.asAbsolutePath('zhc.py'),
+        signal: controller.signal, report: message => progress.report({ message }),
+        confirm: async keys => {
+          const items = keys.map(k => setup.tools[k]);
+          const total = Math.ceil(items.reduce((n,t) => n + t.bytes, 0) / 1e6);
+          return await vscode.window.showInformationMessage(`需要下载${items.map(t => t.label).join('、')}（约 ${total} MB）。`,
+            { modal: true, detail: 'Python 来自 python.org，GCC 来自 w64devkit 官方 GitHub 发布页。下载后校验，只供中文 C 使用，不改系统 Path。' }, '帮我安装') === '帮我安装';
+        } });
+      if (ok) ready.add(key);
+      return ok;
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        getOutput().appendLine('环境配置失败：' + e.message);
+        // Do not retry recursively until this task has left the in-flight map.
+        void vscode.window.showErrorMessage('中文 C 未配置完成：' + e.message, '重试配置').then(choice => {
+          if (choice) vscode.commands.executeCommand('zhc.setup');
+        });
+      }
+      return false;
+    } finally { cancel.dispose(); }
+  }));
+  configuring.set(key, task);
+  return task.finally(() => configuring.delete(key));
 }
 
 function activeEditor() {
@@ -496,6 +553,11 @@ async function runCurrentFile(context) {
       channel.appendLine("文件未保存，已取消运行。");
       return;
     }
+    if (!await ensureTools(context, uri)) {
+      if (generation === runGeneration) channel.appendLine('本次没有运行。可在命令面板选择「中文 C: 一键配置编程环境」重试。');
+      return;
+    }
+    if (generation !== runGeneration) return;
     let stdinText;
     if (needsInput(document.getText())) {
       const prompt = new vscode.CancellationTokenSource();
@@ -523,7 +585,7 @@ async function runCurrentFile(context) {
       return;
     }
     const result = await runner.runFile(file, script, {
-      cwd: runCwd(script, uri), pythonCandidates: pythonCandidates(uri), stdinText,
+      ...runtimeOptions(context, uri), cwd: runCwd(script, uri), stdinText,
     });
     if (generation !== runGeneration) return;
     channel.appendLine("");
@@ -557,7 +619,7 @@ async function translateCurrentFile(context) {
   }
   const result = await runner.translateFile(file, script, {
     cwd: runCwd(script, editor.document.uri),
-    pythonCandidates: pythonCandidates(editor.document.uri),
+    ...runtimeOptions(context, editor.document.uri),
   });
 
   if (result.missingPython) {
@@ -613,6 +675,12 @@ function activate(context) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('zhc.setup', async () => {
+      if (await ensureTools(context, vscode.window.activeTextEditor?.document.uri, true)) {
+        const choice = await vscode.window.showInformationMessage('配置完成！已实际编译并运行：你好，世界！', '新建示例');
+        if (choice) await newFile();
+      }
+    }),
     vscode.languages.registerCompletionItemProvider("zhc", completionProvider()),
     vscode.languages.registerHoverProvider("zhc", hoverProvider()),
     vscode.languages.registerOnTypeFormattingEditProvider(
@@ -632,11 +700,12 @@ function activate(context) {
     context.globalState.update("zhc.welcomed", true);
     vscode.window
       .showInformationMessage(
-        "中文 C 已就绪：点编辑器右上角「中」运行，Ctrl+Enter 也可以。",
-        "新建示例"
+        "欢迎使用中文 C！新建示例后，点右上角「中」运行。",
+        ...(setupRoot(context) ? ['一键配置'] : []), "新建示例"
       )
       .then((choice) => {
-        if (choice === "新建示例") {
+        if (choice === '一键配置') vscode.commands.executeCommand('zhc.setup');
+        else if (choice === "新建示例") {
           vscode.commands.executeCommand("zhc.newFile");
         }
       });

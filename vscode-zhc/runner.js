@@ -32,10 +32,10 @@ function execFileAsync(command, args, options = {}) {
 
 // 仅记住最近一次验证成功的解释器，不缓存程序、编译产物或输出。
 let verified;
-function interpreterKey(candidates, cwd) {
-  const env = Object.keys(process.env).filter(k =>
+function interpreterKey(candidates, cwd, environment) {
+  const env = Object.keys(environment).filter(k =>
     /^(?:PATH$|PATHEXT$|SYSTEMROOT$|VIRTUAL_ENV$|CONDA_PREFIX$|PYTHON|PY_|__PYVENV_LAUNCHER__)/i.test(k)
-  ).sort().map(k => [k, process.env[k]]);
+  ).sort().map(k => [k, environment[k]]);
   return JSON.stringify([candidates, cwd || process.cwd(), env]);
 }
 
@@ -46,13 +46,14 @@ function neverStarted(error) {
 
 async function execWithPython(args, options = {}) {
   const candidates =
-    options.pythonCandidates && options.pythonCandidates.length
+    Array.isArray(options.pythonCandidates)
       ? options.pythonCandidates
       : DEFAULT_PYTHONS;
   let lastError = null;
 
-  const key = interpreterKey(candidates, options.cwd);
-  const execute = parts => execFileAsync(parts[0], [...parts.slice(1), ...args], { cwd: options.cwd });
+  const env = options.env || process.env;
+  const key = interpreterKey(candidates, options.cwd, env);
+  const execute = parts => execFileAsync(parts[0], [...parts.slice(1), ...args], { cwd: options.cwd, env });
   if (verified && verified.key === key) {
     const cached = verified;
     const result = await execute(cached.parts);
@@ -69,7 +70,7 @@ async function execWithPython(args, options = {}) {
     // 先探测解释器；启动器存在但没有 Python，与用户程序非零退出是两回事。
     const probe = await execFileAsync(parts[0], [...parts.slice(1), "-c",
       "import sys; print('zhc-python-ok' if sys.version_info >= (3, 10) else '')"],
-      { cwd: options.cwd, timeout: 5000 });
+      { cwd: options.cwd, env, timeout: 5000 });
     if (probe.error || probe.stdout.trim() !== "zhc-python-ok") {
       lastError = probe.error;
       continue;

@@ -14,7 +14,7 @@ with zipfile.ZipFile(ROOT / "dist" / f"zhc-{version}.vsix") as z:
     meta = json.loads(z.read("extension/package.json"))
     assert meta == package
     assert ElementTree.fromstring(z.read("extension.vsixmanifest")).find(".//{*}Identity").get("Version") == version
-    for name in [meta["main"].removeprefix("./"), meta["icon"], "runner.js", "data.json", "media/run.png",
+    for name in [meta["main"].removeprefix("./"), meta["icon"], "runner.js", "setup.js", "data.json", "media/run.png",
                  *[g["path"].removeprefix("./") for g in meta["contributes"]["grammars"]],
                  meta["contributes"]["languages"][0]["configuration"].removeprefix("./")]:
         assert z.read("extension/" + name) == (EXT / name).read_bytes(), name

@@ -79,3 +79,27 @@ jobs:
         run: python tools/打包扩展.py
       - name: 用本机 Windows Python、Node 和 GCC 验证 GBK 管道
         run: python tests/compat_vsix.py windows-gbk
+
+  windows-setup:
+    name: VSIX / Windows x64 一键配置
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: 打包，隔离搜索路径，从上游下载并运行中文程序
+        run: |
+          python tools/打包扩展.py
+          node tests/windows-setup.js
+      - name: 保存本次通过检查的试用包
+        uses: actions/upload-artifact@v4
+        with:
+          name: 中文C-Windows试用包
+          path: dist/*.vsix
+          if-no-files-found: error

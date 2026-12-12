@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""中文 C（zhc）1.1.0 —— 词法翻译器
+"""中文 C（zhc）1.2.0 —— 词法翻译器
 
 把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
 中英可以混写，翻译结果直接交给 gcc / clang。
@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 CACHE_VERSION = "3"
 CACHE_LIMIT = 200
 COMPILE_FLAGS = [

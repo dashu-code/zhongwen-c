@@ -1,0 +1,148 @@
+// Windows x64 only. Tool URLs and hashes come from the two upstream release pages;
+// neither a workspace setting nor a downloaded manifest may substitute an artifact.
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const crypto = require('crypto');
+const { promisify } = require('util');
+const exec = promisify(require('child_process').execFile);
+const runner = require('./runner');
+const tools = {
+  python: { label: 'Python', id: 'python-3.14.11', bytes: 12663205, exe: 'python.exe',
+    url: 'https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip',
+    sha: '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964' },
+  gcc: { label: 'GCC 编译器', id: 'w64devkit-2.12.0', bytes: 69533216, exe: 'w64devkit/bin/gcc.exe',
+    url: 'https://github.com/skeeto/w64devkit/releases/download/v2.12.0/w64devkit-x64-2.12.0.7z.exe',
+    sha: '1d4842404cc394b15e49978707e8995c8ba29da366bcd2c34561381ddd556d5e' },
+};
+const MB = n => (n / 1000000).toFixed(1);
+const systemExe = name => path.join(process.env.SystemRoot, 'System32', name + '.exe');
+const bin = (root, key) => path.join(root, tools[key].id, tools[key].exe);
+const pathKey = env => Object.keys(env).find(k => k.toLowerCase() === 'path') || 'Path';
+const searchDirs = env => (env[pathKey(env)] || '').split(';').map(s => s.replace(/^"|"$/g,'')).filter(s => path.isAbsolute(s));
+function systemPythons(env) {
+  const dirs = searchDirs(env), candidates = [];
+  for (const name of ['py', 'python', 'python3']) {
+    for (const dir of dirs) {
+      const exe = path.join(dir, name + '.exe');
+      if (fs.existsSync(exe)) candidates.push(name === 'py' ? `"${exe}" -3` : exe);
+    }
+  }
+  return candidates;
+}
+function runtime(root, configured, base = process.env) {
+  const env = { ...base }, key = pathKey(env);
+  if (fs.existsSync(bin(root, 'gcc'))) env[key] = path.dirname(bin(root, 'gcc')) + ';' + (env[key] || '');
+  const py = bin(root, 'python');
+  return { env, pythonCandidates: configured || (fs.existsSync(py) ? [py] : systemPythons(env)) };
+}
+async function scratch(root, action) {
+  await fsp.mkdir(root, { recursive: true });
+  const dir = await fsp.mkdtemp(path.join(root, 'setup-'));
+  try { return await action(dir); }
+  finally {
+    if (path.dirname(path.resolve(dir)) === path.resolve(root))
+      await fsp.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+  }
+}
+const cSource = '#include <stdio.h>\nint main(void){int 苹果=42;printf("%d",苹果);return 0;}';
+async function ccWorks(file, dir, env) {
+  try {
+    const source = path.join(dir, 'test.c'), target = path.join(dir, 'probe.exe');
+    await fsp.writeFile(source, cSource, 'utf8');
+    const opts = { cwd: dir, env, windowsHide: true, timeout: 30000 };
+    await exec(file, ['-std=c11', '-finput-charset=UTF-8', source, '-o', target], opts);
+    return (await exec(target, [], opts)).stdout === '42';
+  } catch { return false; }
+}
+async function missingTools(opts, dir) {
+  // Same order as zhc.py; a broken higher-priority GCC must not be masked by clang.
+  const dirs = searchDirs(opts.env);
+  let cc;
+  for (const name of ['gcc.exe', 'cc.exe', 'clang.exe']) {
+    cc = dirs.map(d => path.join(d, name)).find(f => fs.existsSync(f));
+    if (cc) break;
+  }
+  const [py, usableCC] = await Promise.all([
+    runner.execWithPython(['-c', 'print(42)'], { ...opts, cwd: dir }), cc && ccWorks(cc, dir, opts.env),
+  ]);
+  return [...(py.error || py.missingPython || py.stdout.trim() !== '42' ? ['python'] : []), ...(usableCC ? [] : ['gcc'])];
+}
+async function download(tool, dest, signal, report) {
+  const timer = setInterval(() => {
+    try { report(`下载 ${tool.label}：${MB(fs.statSync(dest).size)} / ${MB(tool.bytes)} MB`); } catch { /* not yet created */ }
+  }, 1000);
+  try {
+    await exec(systemExe('curl'), ['--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
+      '--proto-redir', '=https', '--connect-timeout', '20', '--speed-limit', '1024', '--speed-time', '60', '--max-time', '1800',
+      '--max-filesize', String(tool.bytes), '--output', dest, tool.url], { cwd: path.dirname(dest), windowsHide: true, signal });
+  } catch (e) {
+    if (signal.aborted) throw e;
+    throw new Error(`${tool.label} 下载失败。请检查网络、可用磁盘空间以及 Windows 自带的 curl 后重试。`);
+  } finally { clearInterval(timer); }
+}
+async function verify(tool, file) {
+  const hash = crypto.createHash('sha256');
+  if ((await fsp.stat(file)).size === tool.bytes) {
+    for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+    if (hash.digest('hex') === tool.sha) return;
+  }
+  throw new Error(`${tool.label} 安装包不完整或校验不符，未解压、未运行。`);
+}
+async function installOne(root, key, signal, report, fetch = download) {
+  const tool = tools[key];
+  return scratch(root, async dir => {
+    const archive = path.join(dir, 'download.archive'), unpack = path.join(dir, 'unpacked');
+    report(`准备下载 ${tool.label}（${MB(tool.bytes)} MB）`);
+    await fetch(tool, archive, signal, report);
+    await verify(tool, archive);
+    signal.throwIfAborted();
+    report(`校验通过，正在解压 ${tool.label}…`);
+    await fsp.mkdir(unpack);
+    const opts = { cwd: dir, windowsHide: true, timeout: 300000, signal };
+    // Windows bsdtar reads both ZIP and self-extracting 7z as data; do not launch the installer.
+    try { await exec(systemExe('tar'), ['-xf', archive, '-C', unpack], opts); }
+    catch (e) { if (signal.aborted) throw e; throw new Error(`解压 ${tool.label} 失败，请检查磁盘空间或改用第 0 课的手动安装。`); }
+    const usable = async folder => {
+      const exe = path.join(folder, tool.exe);
+      if (!fs.existsSync(exe)) return false;
+      if (key === 'gcc') return ccWorks(exe, dir, { ...process.env, [pathKey(process.env)]: path.dirname(exe) + ';' + process.env.PATH });
+      try { return (await exec(exe, ['-c', 'import sys;print(sys.version_info >= (3,10))'], opts)).stdout.trim() === 'True'; } catch { return false; }
+    };
+    if (!await usable(unpack)) throw new Error(`${tool.label} 解压后未能运行。`);
+    signal.throwIfAborted();
+    // Never expose a partially unpacked directory. A simultaneous successful installer can win the rename.
+    const target = path.join(root, tool.id);
+    const backup = path.join(dir, 'previous');
+    if (fs.existsSync(target)) {
+      if (await usable(target)) return;
+      await fsp.rename(target, backup);
+    }
+    try { await fsp.rename(unpack, target); }
+    catch (e) {
+      if (await usable(target)) return;
+      if (fs.existsSync(backup) && !fs.existsSync(target)) await fsp.rename(backup, target);
+      throw e;
+    }
+  });
+}
+async function configure({root, script, configured, baseEnv, confirm, report, signal, fetch}) {
+  return scratch(root, async dir => {
+    const opts = () => runtime(root, configured, baseEnv);
+    report('检查已有的 Python 和 C 编译器…');
+    const missing = await missingTools(opts(), dir);
+    signal.throwIfAborted();
+    if (configured && missing.includes('python')) throw new Error('设置 zhc.python 指定的解释器不可用。请改正该路径，或清空它再点一键配置。');
+    if (missing.length && !await confirm(missing)) return false;
+    for (const key of missing) { signal.throwIfAborted(); await installOne(root, key, signal, report, fetch); }
+    signal.throwIfAborted();
+    report('正在实际运行含中文变量的问候程序…');
+    const sample = path.join(dir, '验证.zhc');
+    await fsp.writeFile(sample, '#包含 <输入输出文件>\n整数 主函数(){整数 苹果=42;输出("你好，世界！%d",苹果);返回 0;}\n');
+    const r = await runner.execWithPython([script, sample, '--运行', '--无缓存'], { ...opts(), cwd: dir });
+    signal.throwIfAborted();
+    if (r.missingPython || r.error || r.stdout.trim() !== '你好，世界！42') throw new Error('工具未通过实际编译运行检查。' + (r.stderr || '').trim().slice(0, 400));
+    return true;
+  });
+}
+module.exports = { configure, runtime, tools, verify };
