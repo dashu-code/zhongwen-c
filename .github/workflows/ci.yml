@@ -104,9 +104,9 @@ jobs:
         run: python tools/打包扩展.py
       - name: 隔离搜索路径，从上游下载并运行中文程序
         run: node tests/windows-setup.js
-      - name: 保存本次通过检查的试用包
+      - name: 保存本次通过检查的扩展安装包
         uses: actions/upload-artifact@v4
         with:
-          name: 中文C-Windows试用包
+          name: 中文C-Windows验证包
           path: dist/*.vsix
           if-no-files-found: error

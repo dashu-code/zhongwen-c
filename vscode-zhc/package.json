@@ -1,7 +1,7 @@
 {
   "name": "zhc",
   "displayName": "中文 C",
-  "description": "在 VS Code 里写中文 C：高亮、补全、悬停、一键运行",
+  "description": "用中文写 C：高亮、补全、中文报错、一键运行。支持本机 Windows x64 一键配置编程环境。",
   "version": "1.2.1",
   "publisher": "zhongwen-code",
   "engines": {

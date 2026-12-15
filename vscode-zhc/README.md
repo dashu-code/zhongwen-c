@@ -2,21 +2,19 @@
 
 装一次，之后打开 `.zhc` 文件：高亮、补全、悬停、点 「中」 运行。不打开终端，不弹黑框。
 
-## 安装
+## 第一次使用（本机 Windows x64）
 
-**收到 1.2.1 试用包：** 在 VS Code 按 `Ctrl+Shift+X` → 左侧扩展面板标题栏 `…` →「从 VSIX 安装…」，选 `中文C-一键配置-试用版-1.2.1.vsix`。不用双击或解压。安装后点「中文 C」核对版本。
+1. 点 **安装（Install）**。装过旧版就点 **更新（Update）**。如果出现「重新加载」，点它。
+2. 点欢迎提示里的 **一键配置**。没看到提示？按 `Ctrl+Shift+P`，输入 `一键配置`，选择 **中文 C: 一键配置编程环境**。如果询问是否下载工具，点 **帮我安装**。
+3. 看到「配置完成」后点 **开始第 1 课**。按 `Ctrl+S` 保存为 `你好.zhc`，点代码区右上角的 **「中」**，或按 `Ctrl+Enter`。在底部「输出 → 中文 C」看到 `你好，世界！` 就成功了。
 
-**安装正式版（1.1.0 没有一键配置）：** 在 VS Code 扩展面板搜 **中文 C**，或 `zhongwen-code.zhc`，点 **Install**，然后 `Ctrl+Shift+P` → `Developer: Reload Window`。
+已有工具会优先复用。缺少的工具只在你同意后下载，供扩展单独使用，不改系统 Path。配置时会实际编译并运行一段带中文变量的程序。以后直接打开 `.zhc` 点「中」即可。
 
-也可以从 VSIX 装：扩展面板右上角 `...` → 「从 VSIX 安装…」→ 选 [GitHub Releases](https://github.com/dashu-code/zhongwen-c/releases/latest) 下载的 `.vsix`，再重载窗口。
+[点击进入第 0 课：安装和运行步骤](https://github.com/dashu-code/zhongwen-c/blob/main/docs/配置环境.md) ← 商店打不开时，也可以[从 VSIX 安装](https://github.com/dashu-code/zhongwen-c/blob/main/docs/常见问题.md#不用商店怎么安装)。
 
-## 三步开始
+**其他平台和远程开发：** 先手动准备 Python 和 C 编译器（版本见下方「前提」）。打开命令面板，选「中文 C: 新建示例文件」，再按第 3 步保存、运行。
 
-**1.2.1 试用版 · 本机 Windows x64：**欢迎提示点「一键配置」，或按 `Ctrl+Shift+P` 搜「中文 C: 一键配置编程环境」。直接运行 `.zhc` 也会先检查。只在缺工具时询问下载，使用当前用户的扩展存储目录，不改系统 Path。配置完成前会实际编译并运行一段带中文变量的程序。配置成功后点「开始第 1 课」打开示例，接着从第 2 步开始。重启后先核对工具是否变化；主动执行「一键配置」始终完整检查。其他平台和远程开发仍使用手动配置。
-
-1. `Ctrl+Shift+P` → 「中文 C: 新建示例文件」。
-2. `Ctrl+S` 保存成 `.zhc`。
-3. 点编辑器右上角 「中」，或按 `Ctrl+Enter`；底部打开「输出」面板。
+## 运行和输入
 
 连续点 「中」 时，面板只显示最后一次运行；已经启动的旧程序不会因此终止。程序输出保留空格和换行；常见编译、链接错误显示中文，无法识别的保留编译器原文。只改了头文件也直接点 「中」 即可，不需要切模式。
 
@@ -34,11 +32,9 @@
 
 ## 课程
 
-课程在 GitHub，不打包进扩展：
+**[点击进入第 1 课：做一张屏幕名片](https://github.com/dashu-code/zhongwen-c/blob/main/教学/第01课-让计算机说话.md)** ← 把「世界」改成你的名字，看看程序怎么回应。
 
-<https://github.com/dashu-code/zhongwen-c/blob/main/COURSE.md>
-
-第一次学习从课程地图的「屏幕名片」开始。
+[查看十课目录](https://github.com/dashu-code/zhongwen-c/blob/main/课程目录.md) · [下载课程和示例（ZIP）](https://github.com/dashu-code/zhongwen-c/releases/download/extension-1.2.1/zhc-course-1.2.1.zip)。课件不打包进扩展。
 
 ## 补全
 

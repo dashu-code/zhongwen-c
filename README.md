@@ -4,21 +4,20 @@
 
 ## 第一次来？从这里开始
 
-- 电脑还没配过环境：**[点击进入第 0 课](docs/配置环境.md)** ←  跟着 Windows x64 安装步骤准备 VS Code、Python、GCC 和中文 C 扩展，直到自己的电脑显示第一句问候。
-- 电脑已经能运行：**[点击进入第 1 课](教学/第01课-让计算机说话.md)** ←  自己学或跟班学，都从做一张屏幕名片开始。
+- 第一次用自己的 Windows 电脑学：**[点击进入第 0 课](docs/配置环境.md)** ← 安装扩展，让它帮你配好环境，跑出第一句问候。
+- 已经能运行示例：**[点击进入第 1 课](教学/第01课-让计算机说话.md)** ← 自己学或跟班学，都从做一张屏幕名片开始。
 
-[查看十课目录](课程目录.md) · [下载课程和示例（整个项目 ZIP）](https://github.com/dashu-code/zhongwen-c/archive/refs/heads/main.zip)。第一次试运行不必下载项目；跟课时解压，示例在 `教学/例子/`。
+[查看十课目录](课程目录.md) · [下载课程和示例（ZIP）](https://github.com/dashu-code/zhongwen-c/releases/download/extension-1.2.1/zhc-course-1.2.1.zip) ← 第一次运行不用下载课件。跟课时解压，先看 `先看这里.txt`，例子在 `教学/例子/`。
 
-## 我该装哪个版本？
+## 安装并运行第一个程序
 
-- **收到老师发来的 `中文C-一键配置-试用版-1.2.1.vsix`？** [点击看试用版安装步骤](docs/配置环境.md#安装一键配置试用版) ← 仅适用于本机 Windows x64。配置成功后点「开始第 1 课」，无需另装 MSYS2。
-- **没有收到试用包？** 安装下方的正式版。1.1.0 没有「一键配置」，请先按[第 0 课](docs/配置环境.md)准备环境。
+1. 在 VS Code 按 `Ctrl+Shift+X`，搜索 `@id:zhongwen-code.zhc`，点 [中文 C](https://marketplace.visualstudio.com/items?itemName=zhongwen-code.zhc) 的 **安装** 或 **更新**。商店打不开？[点击看安装包用法](docs/常见问题.md#不用商店怎么安装) ←
+2. 本机 Windows x64：按 `Ctrl+Shift+P`，选 **中文 C: 一键配置编程环境**。缺工具时点 **帮我安装**。看到「配置完成」后点 **开始第 1 课**。
+3. 按 `Ctrl+S` 保存为 `你好.zhc`，点代码区右上角的 **「中」**，或按 `Ctrl+Enter`。在底部的 **输出 → 中文 C** 找到 `你好，世界！`。
 
-## 安装正式版并运行第一个程序
+从 **1.2.1** 起，Windows x64 一键配置会复用可用的工具，只在你同意后下载缺少的部分。不需要另装 MSYS2，也不会修改系统 Path。
 
-1. 在 VS Code 按 `Ctrl+Shift+X`，搜索并安装 [中文 C（zhongwen-code.zhc）](https://marketplace.visualstudio.com/items?itemName=zhongwen-code.zhc)。离线安装包在 [GitHub Releases](https://github.com/dashu-code/zhongwen-c/releases/latest)。运行需要 Python 3.10+ 和 PATH 中的 C 编译器；用 GCC 编译中文变量名时需要 [GCC 10+](https://gcc.gnu.org/gcc-10/changes.html)。
-2. 按 `Ctrl+Shift+P`，选择 **中文 C: 新建示例文件**，再按 `Ctrl+S` 保存为 `.zhc` 文件。
-3. 点编辑器右上角的 **「中」**，或按 `Ctrl+Enter`。结果显示在底部的 **输出 → 中文 C**，不需要打开终端。
+**其他平台或远程开发：** 请在运行环境中自行准备 Python 3.10+ 和 PATH 中的 C 编译器。用 GCC 编译中文变量名需要 [GCC 10+](https://gcc.gnu.org/gcc-10/changes.html)。准备好后，改用「中文 C: 新建示例文件」完成第 2 步。
 
 ## 接下来去哪儿
 
