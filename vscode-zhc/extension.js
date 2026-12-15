@@ -141,80 +141,23 @@ function hoverProvider() {
   };
 }
 
-function workspaceFolders() {
-  return (vscode.workspace.workspaceFolders || []).map(
-    (folder) => folder.uri.fsPath
-  );
-}
-
 function fileRoot(uri) {
-  if (uri.scheme !== "file") {
-    return undefined;
-  }
-  const file = uri.fsPath;
-  for (const root of workspaceFolders()) {
-    if (file === root || file.startsWith(root + path.sep)) {
-      return root;
-    }
-  }
-  return path.dirname(file);
-}
-
-function firstExistingFile(candidates) {
-  for (const candidate of candidates) {
-    if (!candidate) {
-      continue;
-    }
-    try {
-      if (fs.statSync(candidate).isFile()) {
-        return candidate;
-      }
-    } catch (_) {
-      // 继续找下一个
-    }
-  }
-  return undefined;
+  const folder = vscode.workspace.getWorkspaceFolder?.(uri);
+  return folder ? folder.uri.fsPath : path.dirname(uri.fsPath);
 }
 
 function resolveScript(context, uri) {
-  const config = vscode.workspace.getConfiguration("zhc", uri);
-  const configured = String(config.get("script", "") || "").trim();
-  const candidates = [];
-
-  if (configured) {
-    if (path.isAbsolute(configured)) {
-      candidates.push(configured);
-    } else {
-      const root = fileRoot(uri) || workspaceFolders()[0];
-      if (root) {
-        candidates.push(path.join(root, configured));
-      }
-      candidates.push(configured);
-    }
+  const configured = String(vscode.workspace.getConfiguration("zhc", uri).get("script", "") || "").trim();
+  if (configured) return path.resolve(fileRoot(uri), configured);
+  // 只看当前文件所属的根；独立打开的文件不借用其他项目的翻译器。
+  const folder = vscode.workspace.getWorkspaceFolder?.(uri);
+  if (folder) {
+    const local = path.join(folder.uri.fsPath, "zhc.py");
+    try {
+      if (fs.statSync(local, { throwIfNoEntry: false })?.isFile()) return local;
+    } catch { /* 目录不可读时使用内置副本。 */ }
   }
-
-  const activeRoot = fileRoot(uri);
-  if (activeRoot) {
-    candidates.push(path.join(activeRoot, "zhc.py"));
-  }
-  for (const root of workspaceFolders()) {
-    candidates.push(path.join(root, "zhc.py"));
-  }
-  candidates.push(context.asAbsolutePath("zhc.py"));
-
-  return firstExistingFile(candidates) || candidates[candidates.length - 1];
-}
-
-function runCwd(script, uri) {
-  if (script) {
-    const scriptRoot = path.dirname(script);
-    for (const root of workspaceFolders()) {
-      if (scriptRoot === root || scriptRoot.startsWith(root + path.sep)) {
-        return root;
-      }
-    }
-  }
-  return fileRoot(uri) || path.dirname(uri.fsPath);
+  return context.asAbsolutePath("zhc.py");
 }
 
 function pythonCandidates(uri) {
@@ -235,7 +178,12 @@ function runtimeOptions(context, uri) {
   return root ? setup.runtime(root, configured) : { pythonCandidates: configured };
 }
 
-const ready = new Set(), configuring = new Map();
+const configuring = new Map();
+const STAMP_KEY = 'zhc.checkedToolchain';
+async function rememberTools(context, stamp) {
+  try { await context.globalState.update(STAMP_KEY, stamp); }
+  catch { /* 无法写入时下次重新检查，不阻止本次运行。 */ }
+}
 function ensureTools(context, uri, explicit = false) {
   const root = setupRoot(context);
   if (!root) {
@@ -247,37 +195,53 @@ function ensureTools(context, uri, explicit = false) {
     return Promise.resolve(false);
   }
   const configured = pythonCandidates(uri), key = JSON.stringify([root, configured]);
-  if (!explicit && ready.has(key)) return Promise.resolve(true);
-  if (configuring.has(key)) return configuring.get(key);
-  ready.delete(key);
-  const task = Promise.resolve(vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
-    title: '中文 C：配置编程环境', cancellable: true }, async (progress, token) => {
-    const controller = new AbortController();
-    const cancel = token.onCancellationRequested(() => controller.abort());
-    try {
-      const ok = await setup.configure({ root, configured, script: context.asAbsolutePath('zhc.py'),
-        signal: controller.signal, report: message => progress.report({ message }),
-        confirm: async keys => {
-          const items = keys.map(k => setup.tools[k]);
-          const total = Math.ceil(items.reduce((n,t) => n + t.bytes, 0) / 1e6);
-          return await vscode.window.showInformationMessage(`需要下载${items.map(t => t.label).join('、')}（约 ${total} MB）。`,
-            { modal: true, detail: 'Python 来自 python.org，GCC 来自 w64devkit 官方 GitHub 发布页。下载后校验，只供中文 C 使用，不改系统 Path。' }, '帮我安装') === '帮我安装';
-        } });
-      if (ok) ready.add(key);
-      return ok;
-    } catch (e) {
-      if (!controller.signal.aborted) {
-        getOutput().appendLine('环境配置失败：' + e.message);
-        // Do not retry recursively until this task has left the in-flight map.
-        void vscode.window.showErrorMessage('中文 C 未配置完成：' + e.message, '重试配置').then(choice => {
-          if (choice) vscode.commands.executeCommand('zhc.setup');
-        });
-      }
-      return false;
-    } finally { cancel.dispose(); }
-  }));
-  configuring.set(key, task);
-  return task.finally(() => configuring.delete(key));
+  const pending = configuring.get(key);
+  if (pending) {
+    if (explicit) pending.full = true;
+    return pending.task;
+  }
+  const check = { full: explicit };
+  const script = context.asAbsolutePath('zhc.py');
+  const task = (async () => {
+    const previous = context.globalState.get(STAMP_KEY);
+    if (previous && !check.full) {
+      const current = await setup.environmentStamp(root, configured, script);
+      if (!check.full && previous === current) return true;
+    }
+    if (previous) await rememberTools(context, undefined);
+    return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
+      title: '中文 C：配置编程环境', cancellable: true }, async (progress, token) => {
+      const controller = new AbortController();
+      const cancel = token.onCancellationRequested(() => controller.abort());
+      try {
+        const ok = await setup.configure({ root, configured, script,
+          signal: controller.signal, report: message => progress.report({ message }),
+          confirm: async keys => {
+            const items = keys.map(k => setup.tools[k]);
+            const total = Math.ceil(items.reduce((n,t) => n + t.bytes, 0) / 1e6);
+            return await vscode.window.showInformationMessage(`需要下载${items.map(t => t.label).join('、')}（约 ${total} MB）。`,
+              { modal: true, detail: 'Python 来自 python.org，GCC 来自 w64devkit 官方 GitHub 发布页。下载后校验，只供中文 C 使用，不改系统 Path。' }, '帮我安装') === '帮我安装';
+          } });
+        if (!ok || controller.signal.aborted) return false;
+        const stamp = await setup.environmentStamp(root, configured, script);
+        if (controller.signal.aborted) return false;
+        await rememberTools(context, stamp);
+        return !controller.signal.aborted;
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          getOutput().appendLine('环境配置失败：' + e.message);
+          // Do not retry recursively until this task has left the in-flight map.
+          void vscode.window.showErrorMessage('中文 C 未配置完成：' + e.message, '重试配置').then(choice => {
+            if (choice) vscode.commands.executeCommand('zhc.setup');
+          });
+        }
+        return false;
+      } finally { cancel.dispose(); }
+    });
+  })();
+  check.task = task.finally(() => configuring.delete(key));
+  configuring.set(key, check);
+  return check.task;
 }
 
 function activeEditor() {
@@ -494,7 +458,7 @@ function getOutput() {
 function renderResult(channel, result) {
   if (result.missingPython) {
     channel.appendLine(
-      "✗ 没找到 Python。请先安装 Python 3.10 或更新版本，然后重试。"
+      "✗ 没找到 Python 3.10+。本机 Windows x64 可按 Ctrl+Shift+P，选择「中文 C: 一键配置编程环境」。"
     );
     return;
   }
@@ -519,7 +483,7 @@ function renderResult(channel, result) {
   if (stdout) channel.append(stdout);
   if (stdout && stderr) {
     if (!stdout.endsWith("\n")) channel.append("\n");
-    channel.appendLine("── 标准错误 ──");
+    channel.appendLine(stderr.startsWith("提醒：") ? "── 编译提醒与消息 ──" : "── 标准错误 ──");
   }
   if (stderr) channel.append(stderr);
 }
@@ -564,7 +528,7 @@ async function runCurrentFile(context) {
       pendingInput = prompt;
       try {
         stdinText = await vscode.window.showInputBox({
-          prompt: "这个程序要读键盘：输入什么？多个值用空格隔开",
+          prompt: "请一次填完本次输入。多个数字用空格隔开，换行用 \\n。按 Esc 取消。",
           placeHolder: "例如 12", ignoreFocusOut: true,
         }, prompt.token);
       } finally {
@@ -579,14 +543,15 @@ async function runCurrentFile(context) {
     }
     const script = resolveScript(context, uri);
     if (!fs.existsSync(script)) {
-      const message = "找不到 zhc.py：扩展安装不完整，请重新安装中文 C。";
+      const message = "找不到翻译器。请检查或清空设置 zhc.script；若未设置，请重新安装中文 C。";
       channel.appendLine("✗ " + message);
       vscode.window.showErrorMessage(message);
       return;
     }
     const result = await runner.runFile(file, script, {
-      ...runtimeOptions(context, uri), cwd: runCwd(script, uri), stdinText,
+      ...runtimeOptions(context, uri), cwd: fileRoot(uri), stdinText,
     });
+    if (result.missingPython && setupRoot(context)) await rememberTools(context, undefined);
     if (generation !== runGeneration) return;
     channel.appendLine("");
     renderResult(channel, result);
@@ -613,12 +578,12 @@ async function translateCurrentFile(context) {
   const script = resolveScript(context, editor.document.uri);
   if (!fs.existsSync(script)) {
     vscode.window.showErrorMessage(
-      "找不到 zhc.py：扩展安装不完整，请重新安装中文 C。"
+      "找不到翻译器。请检查或清空设置 zhc.script；若未设置，请重新安装中文 C。"
     );
     return;
   }
   const result = await runner.translateFile(file, script, {
-    cwd: runCwd(script, editor.document.uri),
+    cwd: fileRoot(editor.document.uri),
     ...runtimeOptions(context, editor.document.uri),
   });
 
@@ -647,8 +612,12 @@ async function newFile() {
   });
   await vscode.window.showTextDocument(document, { preview: false });
   vscode.window.showInformationMessage(
-    "按 Ctrl+S 保存成 .zhc 文件，然后点右上角「中」运行。"
-  );
+    "按 Ctrl+S 保存为「你好.zhc」，再点右上角「中」。看到问候后，试着把「世界」换成你的名字。",
+    "查看第 1 课讲义"
+  ).then(choice => {
+    if (choice) vscode.env.openExternal(vscode.Uri.parse(
+      "https://github.com/dashu-code/zhongwen-c/blob/main/教学/第01课-让计算机说话.md"));
+  });
 }
 
 function activate(context) {
@@ -677,7 +646,7 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand('zhc.setup', async () => {
       if (await ensureTools(context, vscode.window.activeTextEditor?.document.uri, true)) {
-        const choice = await vscode.window.showInformationMessage('配置完成！已实际编译并运行：你好，世界！', '新建示例');
+        const choice = await vscode.window.showInformationMessage('配置完成！已实际编译并运行：你好，世界！', '开始第 1 课');
         if (choice) await newFile();
       }
     }),
@@ -695,12 +664,14 @@ function activate(context) {
     vscode.commands.registerCommand("zhc.newFile", newFile)
   );
 
-  const welcomed = context.globalState.get("zhc.welcomed");
-  if (!welcomed) {
-    context.globalState.update("zhc.welcomed", true);
+  const welcomeKey = setupRoot(context) ? "zhc.welcomedSetup" : "zhc.welcomed";
+  const welcomed = context.globalState.get(welcomeKey);
+  if (!welcomed && !["c", "cpp"].includes(vscode.window.activeTextEditor?.document.languageId)) {
+    context.globalState.update(welcomeKey, true);
     vscode.window
       .showInformationMessage(
-        "欢迎使用中文 C！新建示例后，点右上角「中」运行。",
+        setupRoot(context) ? "第一次使用中文 C？先点「一键配置」，检查这台电脑能否运行。" :
+          "欢迎使用中文 C！新建示例后，点右上角「中」运行。",
         ...(setupRoot(context) ? ['一键配置'] : []), "新建示例"
       )
       .then((choice) => {

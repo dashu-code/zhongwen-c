@@ -88,6 +88,14 @@ async function main() {
     throw new Error("带输入运行不对：" + JSON.stringify(withInput));
   }
 
+  // 运行器本身不应改写字符串；教学例子在读数失败时提示，不得用初始值继续计算。
+  const lesson = path.resolve(__dirname, "..", "教学", "例子", "第03课-问候.zhc");
+  for (const stdinText of ["", "１２", "十二", "--运行"]) {
+    const r = await runner.runFile(lesson, zhcPath, { cwd: folder, stdinText });
+    if (!r.ok || !r.stdout.includes("例如 12") || r.stdout.includes("明年")) {
+      throw Error(`年龄输入 ${stdinText} 未给出改法：${JSON.stringify(r)}`);
+    }
+  }
   // 与 ▶ 同一运行器。同一份已保存的主程序不变，只动嵌套头文件。
   const outer = path.join(folder, "outer.h"), inner = path.join(folder, "inner.h");
   fs.writeFileSync(outer, '#include "inner.h"\n');

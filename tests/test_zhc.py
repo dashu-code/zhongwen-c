@@ -141,6 +141,20 @@ class 翻译测试(unittest.TestCase):
             'printf("得分：%d\\n");',
         )
 
+    def test_全角文字不应误作格式符(self):
+        for text in ("进度 １００％", "文件夹 C：＼temp", "C：＼new＼readme", "折扣％，价格"):
+            self.assertEqual(zhc.translate(f'输出行("{text}");'), f'puts("{text}");')
+        self.assertEqual(zhc.translate('输出("％02d％％＼n",5);'), 'printf("%02d%%\\n",5);')
+
+    def test_同一声明中的库函数名(self):
+        for src in ("整数 年龄 = 0, 时间 = 1;", "int x, /*...*/ *输出;", "整数 x[2] = {1,2}, 输入;",
+                    "整数 x = f(1,2), y = 1, 时间;", "循环(整数 i=0, 时间=0; i<3; i++){}"):
+            with self.subTest(src=src), self.assertRaisesRegex(zhc.中文C错误, "库函数名"):
+                zhc.translate(src)
+        for src in ("整数 x = f(a, 时间);", "整数 x = (a, 时间);", "整数 x; f(a, 时间);",
+                    "整数 x[] = {a, 时间};", "foo((整数)a, 时间);", "foo(a, 输出);"):
+            self.assertIn("time" if "时间" in src else "printf", zhc.translate(src))
+
     def test_注释里的全角不转换(self):
         out = zhc.translate("// 全角，注释！\n整数 a = 1；")
         self.assertIn("// 全角，注释！", out)
@@ -406,6 +420,47 @@ class 读取测试(unittest.TestCase):
 
 
 class 编译测试(unittest.TestCase):
+    def test_警告保留位置且不影响成功运行(self):
+        import contextlib
+        import io
+        source = '#包含 <输入输出文件>\n整数 主函数(){整数 x=5; 如果(x = 0) 返回 1; 输出("ok"); 返回 0;}'
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(zhc, 'CACHE_DIR', tmp):
+            for cache, verbose in ((False, True), (True, False), (True, True)):
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(stdout):
+                    code = zhc.compile_and_run(zhc.translate(source), use_cache=cache, verbose=verbose)
+                self.assertEqual((code, stdout.getvalue()), (0, 'ok'), stderr.getvalue())
+                self.assertIn('提醒：第 2 行', stderr.getvalue())
+                self.assertIn('「==」', stderr.getvalue())
+                if cache and verbose:
+                    self.assertIn('使用编译缓存', stderr.getvalue())
+            clean = io.StringIO()
+            with contextlib.redirect_stderr(clean), contextlib.redirect_stdout(io.StringIO()):
+                zhc.compile_and_run(zhc.translate(source.replace('x = 0', 'x == 0')))
+            self.assertEqual(clean.getvalue(), '')
+
+    def test_两路输出合计超限后停止(self):
+        # 每路都不足 1 MiB，两路合计超过限额。即使限制失效也不会无限输出。
+        source = '#包含 <输入输出文件>\n整数 主函数(){循环(整数 i=0; i<60000; i++){输出("1234567890"); fputs("abcdefghij",stderr);}}'
+        run = zhc.run_source(source)
+        self.assertFalse(run['ok'])
+        self.assertIn('输出超过', run['message'])
+        self.assertIsNone(run['returncode'])
+
+    def test_猜数字输入耗尽不能刷屏(self):
+        source = (pathlib.Path(__file__).resolve().parents[1] / 'examples/猜数字.zhc').read_text('utf-8')
+        # 固定答案，确保猜错后确实再读一次，而非偶然猜中。
+        self.assertIn('随机数() % 100 + 1', source)
+        source = source.replace('随机数() % 100 + 1', '42')
+        with zhc._prepare_source(source, use_cache=False) as prepared:
+            for given, expected in [('', '没有更多数字'), ('十二', '没有更多数字'), ('1', '没有更多数字'),
+                                    ('0', '请输入 1 到 100'), ('10 42', '猜对了！你用了 2 次')]:
+                with self.subTest(given=given):
+                    result = zhc._execute_prepared(prepared, given, 0)
+                    self.assertTrue(result['ok'], result['message'])
+                    self.assertIn(expected, result['output'])
+                    self.assertLess(len(result['output']), 200)
+
     def test_缓存键随源码变化(self):
         self.assertNotEqual(
             zhc._cache_key(b"int a;", "gcc"),
@@ -589,7 +644,7 @@ class 编译测试(unittest.TestCase):
         timeout = subprocess.TimeoutExpired("prog", 10, output=b"before\r\n", stderr=b"slow\n")
         with mock.patch.object(zhc, "_find_compiler", return_value="gcc"), \
                 mock.patch.object(zhc, "_compile_program", return_value=("prog", None, None, 0, False)), \
-                mock.patch.object(subprocess, "run", side_effect=timeout):
+                mock.patch.object(zhc, "_run_bounded", side_effect=timeout):
             result = zhc.run_source("整数 主函数(){返回 0;}")
         self.assertFalse(result["ok"])
         self.assertEqual((result["stage"], result["returncode"]), ("运行", None))

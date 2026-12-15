@@ -85,14 +85,39 @@ async function ccWorks(file, dir, env, diagnose = false) {
     return false;
   }
 }
-async function missingTools(opts, dir) {
+function compiler(env) {
   // Same order as zhc.py; a broken higher-priority GCC must not be masked by clang.
-  const dirs = searchDirs(opts.env);
+  const dirs = searchDirs(env);
   let cc;
   for (const name of ['gcc.exe', 'cc.exe', 'clang.exe']) {
     cc = dirs.map(d => path.join(d, name)).find(f => fs.existsSync(f));
     if (cc) break;
   }
+  return cc;
+}
+
+// 只记上次实测通过的工具指纹，不持久化命令或路径，也不复用学生的编译结果。
+async function environmentStamp(root, configured, script, baseEnv) {
+  const { env, pythonCandidates } = runtime(root, configured, baseEnv);
+  const cc = compiler(env);
+  if (!cc || !pythonCandidates.length) return undefined;
+  const interpreters = pythonCandidates.map(command => runner.parseCommand(command)[0]);
+  // 无法用绝对路径定位的自定义命令，不复用跨窗口检查。
+  if (!interpreters.every(file => file && path.isAbsolute(file))) return undefined;
+  const keys = Object.keys(env).filter(k => /^(?:path$|pathext$|python|py_|virtual_env$|conda_prefix$|gcc_|cpath$|c_include_path$|library_path$|compiler_path$)/i.test(k)).sort();
+  try {
+    const files = await Promise.all([script, __filename, cc, ...interpreters].map(async file => {
+      const stat = await fsp.stat(file);
+      return [file, stat.size, stat.mtimeMs, stat.ctimeMs];
+    }));
+    return crypto.createHash('sha256').update(JSON.stringify([
+      files, pythonCandidates, keys.map(k => [k, env[k]]), tools.python.id, tools.gcc.id,
+    ])).digest('hex');
+  } catch { return undefined; }
+}
+
+async function missingTools(opts, dir) {
+  const cc = compiler(opts.env);
   const [py, usableCC] = await Promise.all([
     runner.execWithPython(['-c', 'print(42)'], { ...opts, cwd: dir }), cc && ccWorks(cc, dir, opts.env),
   ]);
@@ -162,20 +187,34 @@ async function configure({root, script, configured, baseEnv, confirm, report, si
   root = toolRoot(root);
   return scratch(root, async dir => {
     const opts = () => runtime(root, configured, baseEnv);
+    signal.throwIfAborted();
+    const sample = path.join(dir, '验证.zhc');
+    await fsp.writeFile(sample, '#包含 <输入输出文件>\n整数 主函数(){整数 苹果=42;输出("你好，世界！%d",苹果);返回 0;}\n');
+    async function verifySample(options) {
+      report('正在实际运行含中文变量的问候程序…');
+      const r = await runner.execWithPython([script, sample, '--运行', '--无缓存'], { ...options, cwd: dir });
+      signal.throwIfAborted();
+      if (!r.missingPython && !r.error && r.stdout.trim() === '你好，世界！42') return null;
+      return new Error('工具未通过实际编译运行检查。' + (r.stderr || '').trim().slice(0, 400));
+    }
     report('检查已有的 Python 和 C 编译器…');
-    const missing = await missingTools(opts(), dir);
+    const current = opts();
+    // 已有完整工具时，成功运行一次样例就够了，不再额外编译探针。
+    let failure;
+    if (compiler(current.env) && current.pythonCandidates.length) {
+      failure = await verifySample(current);
+      if (!failure) return true;
+    }
+    const missing = await missingTools(current, dir);
     signal.throwIfAborted();
     if (configured && missing.includes('python')) throw new Error('设置 zhc.python 指定的解释器不可用。请改正该路径，或清空它再点一键配置。');
+    if (failure && !missing.length) throw failure;
     if (missing.length && !await confirm(missing)) return false;
     for (const key of missing) { signal.throwIfAborted(); await installOne(root, key, signal, report, fetch); }
     signal.throwIfAborted();
-    report('正在实际运行含中文变量的问候程序…');
-    const sample = path.join(dir, '验证.zhc');
-    await fsp.writeFile(sample, '#包含 <输入输出文件>\n整数 主函数(){整数 苹果=42;输出("你好，世界！%d",苹果);返回 0;}\n');
-    const r = await runner.execWithPython([script, sample, '--运行', '--无缓存'], { ...opts(), cwd: dir });
-    signal.throwIfAborted();
-    if (r.missingPython || r.error || r.stdout.trim() !== '你好，世界！42') throw new Error('工具未通过实际编译运行检查。' + (r.stderr || '').trim().slice(0, 400));
+    failure = await verifySample(opts());
+    if (failure) throw failure;
     return true;
   });
 }
-module.exports = { configure, runtime, tools, verify };
+module.exports = { configure, runtime, tools, verify, environmentStamp };

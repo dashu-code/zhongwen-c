@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""中文 C（zhc）1.2.0 —— 词法翻译器
+"""中文 C（zhc）1.2.1 —— 词法翻译器
 
 把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
 中英可以混写，翻译结果直接交给 gcc / clang。
@@ -24,8 +24,8 @@ import tempfile
 import threading
 import time
 
-VERSION = "1.2.0"
-CACHE_VERSION = "3"
+VERSION = "1.2.1"
+CACHE_VERSION = "4"
 CACHE_LIMIT = 200
 COMPILE_FLAGS = [
     "-pipe", "-std=c11", "-Wall", "-Wextra",
@@ -309,9 +309,14 @@ def _scan_string(
     raise 中文C错误("引号没有结束，检查一下是否成对", source, start)
 
 
+# 普通文字（例如 １００％ 或 C：＼temp）不能因为全角符号而改变含义。
+# 保留教材里的全角格式写法，不猜测路径、百分比后面的普通文字。
+_FORMAT_SPEC = re.compile(r"％％|％(?=(?:%|[-+0#*]*\d*(?:\.\d+)?(?:hh?|ll?|[jztL])?[diuoxXfFeEgGaAcsp]))")
+_ESCAPE_SPEC = re.compile(r"＼(?=[nrt](?![A-Za-z0-9_]))")
+
+
 def _fix_format_symbols(text: str) -> str:
-    """字符串里的全角百分号和反斜杠按格式符处理，其余全角字符原样保留。"""
-    return text.replace("％", "%").replace("＼", "\\")
+    return _ESCAPE_SPEC.sub(lambda _: "\\", _FORMAT_SPEC.sub(lambda m: "%" * len(m[0]), text))
 
 
 _INCLUDE_START = re.compile(r"[#＃][ \t\f\v\r\u3000]*(?:包含|include)\b")
@@ -486,6 +491,8 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
     line_start = True
     in_directive = False
     after_type = False
+    # 每层括号独立记录是否正在声明；函数实参、初值列表内的逗号不是新声明。
+    declarations = [False]
 
     while i < limit:
         ch = source[i]
@@ -548,7 +555,11 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
                     and _declarator_ends_here(source, end)):
                 raise 中文C错误(f"「{word}」是库函数名（{LIBRARY_FUNCTIONS[word]}），请给变量换个名字", source, i)
             c_word = KEYWORDS.get(word, word)
-            after_type = (c_word.split()[-1] in _SCALAR_TYPES or (after_type and c_word in _QUALIFIERS))
+            is_type = c_word.split()[-1] in _SCALAR_TYPES
+            if (after_type and not in_directive and not is_type and c_word not in _QUALIFIERS
+                    and _declarator_ends_here(source, end)):
+                declarations[-1] = True
+            after_type = is_type or (after_type and c_word in _QUALIFIERS)
             if word in KEYWORDS:
                 out.append(KEYWORDS[word])
             else:
@@ -569,7 +580,14 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
             line_start = False
             continue
 
-        after_type = after_type and ch == "*"
+        if not in_directive:
+            if ch in "([{":
+                declarations.append(False)
+            elif ch in ")]}" and len(declarations) > 1:
+                declarations.pop()
+            elif ch == ";":
+                declarations[-1] = False
+        after_type = (after_type and ch == "*") or (ch == "," and declarations[-1] and not in_directive)
         out.append(ch)
         i += 1
         line_start = False
@@ -664,6 +682,35 @@ def _translate_message(message: str) -> str | None:
             text = text.replace(f"\\{index}", group)
         return text
     return None
+
+
+def _print_warnings(stderr: str, verbose: bool) -> None:
+    """只展示能给出具体改法的提醒；不把成功的编译说成失败。"""
+    seen = set()
+    for line in stderr.splitlines():
+        match = _DIAG_LINE.search(line)
+        if not match or match[4] != "warning":
+            continue
+        file, row, _, _, raw = match.groups()
+        if re.search(r"assignment used as truth value|using the result of an assignment as a condition", raw):
+            hint = "条件里的「=」是赋值。如果要判断是否相等，请用「==」。"
+        elif "division by zero" in raw:
+            hint = "除数不能是 0，请检查除法或取余运算。"
+        elif "uninitialized" in raw:
+            hint = "可能在赋值前就用了变量，请先给它一个初始值。"
+        elif "-Wformat" in raw:
+            hint = _translate_message(raw) or "格式符和参数可能不匹配，请检查输入或输出的格式与参数。"
+        elif "control reaches end of non-void function" in raw:
+            hint = _translate_message(raw)
+        else:
+            continue
+        where = "" if file == _MAIN_UNIT else file + " "
+        message = f"提醒：{where}第 {row} 行：{hint}"
+        if message not in seen:
+            print(message, file=sys.stderr)
+            seen.add(message)
+    if verbose and stderr:
+        print(stderr, end="" if stderr.endswith("\n") else "\n", file=sys.stderr)
 
 
 def _unlocated_diagnostics(stderr: str) -> list[str]:
@@ -797,31 +844,40 @@ def _cache_lookup(key: str) -> str | None:
 
 def _prune_cache() -> None:
     try:
-        entries = [entry for entry in os.scandir(CACHE_DIR) if entry.is_file() and not entry.name.endswith(".tmp")]
+        entries = [entry for entry in os.scandir(CACHE_DIR) if entry.is_file() and not entry.name.endswith((".tmp", ".diag"))]
         if len(entries) <= CACHE_LIMIT:
             return
         entries.sort(key=lambda entry: entry.stat().st_mtime, reverse=True)
         for entry in entries[CACHE_LIMIT:]:
             try:
                 os.unlink(entry.path)
+                os.unlink(entry.path + ".diag")
             except OSError:
                 pass
     except OSError:
         pass
 
 
-def _cache_store(key: str, exe_path: str) -> None:
+def _cache_store(key: str, exe_path: str, diagnostics: bytes) -> None:
     try:
         os.makedirs(CACHE_DIR, mode=0o700, exist_ok=True)
         destination = _cache_path(key)
-        fd, temporary = tempfile.mkstemp(dir=CACHE_DIR, suffix=".tmp")
-        os.close(fd)
-        try:
-            shutil.copy2(exe_path, temporary)
-            os.replace(temporary, destination)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+        # 先写诊断再发布程序；缓存命中也必须显示同样的编译提醒。
+        for suffix in (".diag", ""):
+            fd, temporary = tempfile.mkstemp(dir=CACHE_DIR, suffix=".tmp")
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    if suffix:
+                        handle.write(diagnostics)
+                    else:
+                        with open(exe_path, "rb") as program:
+                            shutil.copyfileobj(program, handle)
+                if not suffix:
+                    shutil.copymode(exe_path, temporary)
+                os.replace(temporary, destination + suffix)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
         _prune_cache()
     except OSError:
         pass
@@ -840,16 +896,24 @@ def _compile_program(
         kit = os.path.dirname(os.path.dirname(private_gcc)).replace("\\", "/")
         flags += [f"-B{kit}/lib/gcc/x86_64-w64-mingw32/16.2.0/", f"-B{kit}/lib/"]
     key = None
+    preprocess_log = b""
     if use_cache:
         # 哈希和编译使用同一份展开结果；嵌套头文件、宏和搜索路径均由编译器解析。
         cpp = subprocess.run([*flags, "-E", "-x", "c", "-"],
                              input=source, cwd=source_dir, capture_output=True, **_hidden_window())
         if cpp.returncode:
             return None, None, decode_output(cpp.stderr), cpp.returncode, False
+        preprocess_log = cpp.stderr
         key = _cache_key(cpp.stdout, compiler)
         cached = _cache_lookup(key)
         if cached:
-            return cached, None, None, 0, True
+            try:
+                with open(cached + ".diag", "rb") as handle:
+                    diagnostics = preprocess_log + handle.read()
+            except OSError:
+                pass  # 旧缓存或清理未完成：重新编译，不能默默漏掉提醒。
+            else:
+                return cached, None, decode_output(diagnostics), 0, True
 
     workdir = tempfile.mkdtemp(prefix="zhc-")
     exe_path = os.path.join(workdir, "prog.exe" if os.name == "nt" else "prog")
@@ -870,8 +934,79 @@ def _compile_program(
         return None, workdir, decode_output(compiled.stderr), compiled.returncode, False
 
     if key is not None:
-        _cache_store(key, exe_path)
-    return exe_path, workdir, None, 0, False
+        _cache_store(key, exe_path, compiled.stderr)
+    return exe_path, workdir, decode_output(preprocess_log + compiled.stderr), 0, False
+
+
+_OUTPUT_LIMIT = 1024 * 1024
+_OUTPUT_HINT = "程序输出超过 1 MiB，已停止。请检查循环是否有结束条件，输入用完后是否还在重复输出。"
+
+
+class _OutputLimitExceeded(Exception):
+    pass
+
+
+def _run_bounded(exe: str, data: bytes | None, timeout: int | None) -> subprocess.CompletedProcess:
+    """同时读取两路输出；不要等程序退出才检查大小。None 保留终端输入。"""
+    buffers = [bytearray(), bytearray()]
+    lock = threading.Lock()
+    overflow = threading.Event()
+    with subprocess.Popen([exe], stdin=subprocess.PIPE if data is not None else None,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_hidden_window()) as process:
+        def drain(stream, buf):
+            while chunk := stream.read1(32768):
+                with lock:
+                    if len(buffers[0]) + len(buffers[1]) + len(chunk) > _OUTPUT_LIMIT:
+                        overflow.set()
+                        process.kill()
+                        return
+                    buf.extend(chunk)
+
+        def feed():
+            try:
+                with process.stdin:
+                    process.stdin.write(data)
+            except BrokenPipeError:
+                pass  # 程序可以只读输入中的一部分。
+
+        workers = [threading.Thread(target=drain, args=pair)
+                   for pair in zip((process.stdout, process.stderr), buffers)]
+        if data is not None:
+            workers.append(threading.Thread(target=feed))
+        for worker in workers:
+            worker.start()
+        try:
+            process.wait(timeout=timeout)
+        except BaseException as exc:
+            process.kill()
+            process.wait()
+            if isinstance(exc, subprocess.TimeoutExpired):
+                for worker in workers:
+                    worker.join()
+                exc.stdout, exc.stderr = map(bytes, buffers)
+            raise
+        for worker in workers:
+            worker.join()
+        if overflow.is_set():
+            raise _OutputLimitExceeded
+        return subprocess.CompletedProcess([exe], process.returncode, *map(bytes, buffers))
+
+
+def _cleanup_build(directory: str | None) -> None:
+    if not directory:
+        return
+    # Windows 偶尔在程序结束后短暂占用 exe；仅重试本次编译的临时目录。
+    for delay in (0, 0.05, 0.15, 0.3):
+        if delay:
+            time.sleep(delay)
+        try:
+            shutil.rmtree(directory)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if os.name != "nt":
+                return
 
 
 def compile_and_run(
@@ -892,9 +1027,10 @@ def compile_and_run(
         if verbose and workdir:
             print(f"（中间文件保留在 {workdir}）", file=sys.stderr)
         elif workdir:
-            shutil.rmtree(workdir, ignore_errors=True)
+            _cleanup_build(workdir)
         return compile_code
 
+    _print_warnings(compile_stderr or "", verbose)
     if cached and verbose:
         print("（使用编译缓存）", file=sys.stderr)
 
@@ -903,21 +1039,19 @@ def compile_and_run(
         needs_input = _needs_input(c_source)
         interactive = sys.stdin.isatty()
         use_timeout = stdin_text is not None or not needs_input or not interactive
-        run = subprocess.run(
-            [exe_path],
-            input=None if stdin_text is None else stdin_text.encode("utf-8"),
-            capture_output=True,
-            timeout=10 if use_timeout else None,
-            **_hidden_window(),
-        )
+        run = _run_bounded(exe_path, None if stdin_text is None else stdin_text.encode("utf-8"),
+                           10 if use_timeout else None)
+    except _OutputLimitExceeded:
+        print(_OUTPUT_HINT, file=sys.stderr)
+        return 1
     except subprocess.TimeoutExpired:
         if needs_input and stdin_text is None:
             print("程序运行超过 10 秒：可能是在等键盘输入，可以用 --输入 提供。", file=sys.stderr)
         else:
             print("程序运行超过 10 秒，已经停止（是死循环吗？）", file=sys.stderr)
-        if workdir:
-            shutil.rmtree(workdir, ignore_errors=True)
         return -1
+    finally:
+        _cleanup_build(workdir)
 
     output = normalize_newlines(decode_output(run.stdout))
     error_output = normalize_newlines(decode_output(run.stderr))
@@ -926,8 +1060,6 @@ def compile_and_run(
     if error_output:
         print(error_output, file=sys.stderr, end="")
 
-    if workdir:
-        shutil.rmtree(workdir, ignore_errors=True)
     return run.returncode
 
 
@@ -1013,7 +1145,7 @@ def _prepare_source(source: str, use_cache: bool):
         yield result, exe_path
     finally:
         if workdir:
-            shutil.rmtree(workdir, ignore_errors=True)
+            _cleanup_build(workdir)
 
 
 def _execute_prepared(prepared, stdin_text: str | None, started: float, reused: bool = False) -> dict:
@@ -1021,13 +1153,9 @@ def _execute_prepared(prepared, stdin_text: str | None, started: float, reused: 
     result = dict(template, reused=reused)
     if exe_path is not None:
         try:
-            run = subprocess.run(
-                [exe_path],
-                input=(stdin_text or "").encode("utf-8"),
-                capture_output=True,
-                timeout=10,
-                **_hidden_window(),
-            )
+            run = _run_bounded(exe_path, (stdin_text or "").encode("utf-8"), 10)
+        except _OutputLimitExceeded:
+            result.update(stage="运行", message=_OUTPUT_HINT)
         except subprocess.TimeoutExpired as error:
             result.update(
                 stage="运行",

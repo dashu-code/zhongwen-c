@@ -121,7 +121,7 @@ async function runFile(file, zhcPath, options = {}) {
   const started = Date.now();
   const args = [zhcPath, file, "--运行"];
   if (typeof options.stdinText === "string") {
-    args.push("--输入", options.stdinText);
+    args.push("--输入=" + options.stdinText);
   }
   const result = await execWithPython(args, options);
   return { ...normalize(result), duration: Date.now() - started };
@@ -132,4 +132,4 @@ async function translateFile(file, zhcPath, options = {}) {
   return normalize(result);
 }
 
-module.exports = { runFile, translateFile, execWithPython };
+module.exports = { runFile, translateFile, execWithPython, parseCommand };

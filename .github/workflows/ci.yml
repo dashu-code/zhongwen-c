@@ -53,7 +53,7 @@ jobs:
           python3 tests/compat_vsix.py gcc10
 
   windows-gbk:
-    name: VSIX / Windows GBK 输入与输出
+    name: VSIX / Windows 全量测试与 GBK 输入输出
     runs-on: windows-latest
     env:
       PYTHONUTF8: '1'  # 打包和测试日志；被测扩展子进程单独设置为 GBK。
@@ -77,6 +77,11 @@ jobs:
           gcc --version
       - name: 打包扩展
         run: python tools/打包扩展.py
+      - name: 安装语法测试依赖并执行 Windows 全套测试
+        run: |
+          npm ci --prefix vscode-zhc --ignore-scripts --no-audit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/跑测试.py
       - name: 用本机 Windows Python、Node 和 GCC 验证 GBK 管道
         run: python tests/compat_vsix.py windows-gbk
 

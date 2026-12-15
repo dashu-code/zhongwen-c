@@ -59,6 +59,9 @@ const mockVscode = {
     executeCommand: () => Promise.resolve(),
   },
   workspace: {
+    getWorkspaceFolder(uri) {
+      return this.workspaceFolders.find(folder => uri.fsPath.startsWith(folder.uri.fsPath + path.sep));
+    },
     workspaceFolders: [
       { uri: { fsPath: firstRoot } },
       { uri: { fsPath: projectRoot } },
@@ -106,10 +109,13 @@ Module._load = function (request) {
   return originalLoad.apply(this, arguments);
 };
 
+// 运行器是替身，未打包时也给它一个存在且可唯一识别的内置脚本路径。
+const bundled = path.join(firstRoot, "bundled.py");
+fs.writeFileSync(bundled, "# test fixture");
 const extension = require(path.join(projectRoot, "vscode-zhc", "extension.js"));
 extension.activate({
   subscriptions: [],
-  asAbsolutePath: (name) => path.join(projectRoot, "vscode-zhc", name),
+  asAbsolutePath: (name) => name === "zhc.py" ? bundled : path.join(projectRoot, "vscode-zhc", name),
   globalState: { get: () => true, update: () => Promise.resolve() },
 });
 
@@ -152,6 +158,18 @@ extension.activate({
   const run = commands["zhc.run"];
   const docB = { ...editor.document, uri: { scheme: "file", fsPath: path.join(firstRoot, "B.zhc") } };
   const select = document => { mockVscode.window.activeTextEditor = { document }; };
+  // 反方向：A 没有脚本，B 有。不能跑到 B 的目录或默认借用 B 的脚本。
+  select(docB);
+  await run();
+  assert.equal(captured.script, bundled);
+  assert.equal(captured.options.cwd, firstRoot);
+  const previousConfig = mockVscode.workspace.getConfiguration;
+  mockVscode.workspace.getConfiguration = () => ({get: (key, fallback) => key === "script" ? expectedScript : fallback});
+  await run();
+  assert.equal(captured.script, expectedScript);
+  assert.equal(captured.options.cwd, firstRoot);
+  mockVscode.workspace.getConfiguration = previousConfig;
+  select(editor.document);
   for (const oldLast of [true, false]) {
     const a = deferred(), b = deferred();
     mockRunner.runFile = file => file === docB.uri.fsPath ? b.promise : a.promise;
@@ -193,6 +211,8 @@ extension.activate({
   select({ ...editor.document, save: () => pendingSave.promise });
   const switching = run(); select(docB); pendingSave.resolve(true); await switching;
   assert.equal(configUri, editor.document.uri); assert.ok(output.endsWith("原工作区"));
+  fs.unlinkSync(bundled);
+  fs.rmdirSync(firstRoot);
   console.log("多根工作区与运行命令的输入传递通过");
 })().catch((error) => {
   console.error(error);

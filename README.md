@@ -9,7 +9,12 @@
 
 [查看十课目录](课程目录.md) · [下载课程和示例（整个项目 ZIP）](https://github.com/dashu-code/zhongwen-c/archive/refs/heads/main.zip)。第一次试运行不必下载项目；跟课时解压，示例在 `教学/例子/`。
 
-## 安装并运行第一个程序
+## 我该装哪个版本？
+
+- **收到老师发来的 `中文C-一键配置-试用版-1.2.1.vsix`？** [点击看试用版安装步骤](docs/配置环境.md#安装一键配置试用版) ← 仅适用于本机 Windows x64。配置成功后点「开始第 1 课」，无需另装 MSYS2。
+- **没有收到试用包？** 安装下方的正式版。1.1.0 没有「一键配置」，请先按[第 0 课](docs/配置环境.md)准备环境。
+
+## 安装正式版并运行第一个程序
 
 1. 在 VS Code 按 `Ctrl+Shift+X`，搜索并安装 [中文 C（zhongwen-code.zhc）](https://marketplace.visualstudio.com/items?itemName=zhongwen-code.zhc)。离线安装包在 [GitHub Releases](https://github.com/dashu-code/zhongwen-c/releases/latest)。运行需要 Python 3.10+ 和 PATH 中的 C 编译器；用 GCC 编译中文变量名时需要 [GCC 10+](https://gcc.gnu.org/gcc-10/changes.html)。
 2. 按 `Ctrl+Shift+P`，选择 **中文 C: 新建示例文件**，再按 `Ctrl+S` 保存为 `.zhc` 文件。
