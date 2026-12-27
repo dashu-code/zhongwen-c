@@ -23,7 +23,11 @@ python tools/跑测试.py
 
 ```powershell
 python tools/打包扩展.py
+python tools/检查安装包.py
+python tests/vscode_host.py
 ```
+
+最后一条需要桌面版 VS Code，会用隔离窗口对实际安装包逐键输入并运行示例。
 
 生成 `dist/zhc-<version>.vsix`。扩展里的 `zhc.py`、`LICENSE`、`CHANGELOG.md` 是打包时从仓库根目录复制的；`教学/` 不再打包，课程入口见[课程目录](课程目录.md)。`COURSE.md` 为已发布扩展和旧书签保留。
 

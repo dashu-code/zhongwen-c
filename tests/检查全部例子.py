@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""检查 examples/ 和 教学/例子/ 下的全部 .zhc：翻译 + gcc 语法检查。"""
+"""检查 examples/、教学/例子/ 和 我的中文C/ 下的全部 .zhc：翻译 + gcc 语法检查。"""
 from __future__ import annotations
 
 import os
@@ -41,6 +41,7 @@ def main() -> int:
     folders = {
         "examples": ROOT / "examples",
         "教学/例子": ROOT / "教学" / "例子",
+        "我的中文C": ROOT / "我的中文C",
     }
     total = passed = 0
 

@@ -81,6 +81,8 @@ expectEdit("闭合括号", "输出（）", 4, "()");
 expectEdit("分号", "输出；", 3, ";");
 expectEdit("等号", "整数 a＝b", 5, "=");
 expectEdit("引号成对", '输出（“”）', 4, '""');
+expectEdit("全角尖括号成对", "#包含 ＜＞", 5, "<>");
+expectNoEdit("未补对的左引号先保留", "输出(“", 4);
 expectEdit("书名号成对", "输出《》", 3, "<>");
 expectEdit("全角字母", "整数 ａ", 4, "a");
 expectEdit("全角数字", "整数 １", 4, "1");

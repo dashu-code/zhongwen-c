@@ -67,6 +67,7 @@ const mockVscode = {
     },
   },
   workspace: {
+    onDidChangeTextDocument: () => ({ dispose() {} }),
     workspaceFolders: [{ uri: { fsPath: workspace } }],
     getConfiguration: () => ({ get: (key, fallback) => fallback }),
     applyEdit: () => Promise.resolve(true),

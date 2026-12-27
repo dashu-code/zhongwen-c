@@ -84,6 +84,16 @@ jobs:
           python tools/跑测试.py
       - name: 用本机 Windows Python、Node 和 GCC 验证 GBK 管道
         run: python tests/compat_vsix.py windows-gbk
+      - name: 在独立的 VS Code 中实测逐键输入、光标和运行面板
+        shell: pwsh
+        run: |
+          if (-not (Get-Command code.cmd -ErrorAction SilentlyContinue)) {
+            choco install vscode --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python tests/vscode_host.py --code "$env:ProgramFiles\Microsoft VS Code\Code.exe"
+          } else {
+            python tests/vscode_host.py
+          }
 
   windows-setup:
     name: VSIX / Windows x64 一键配置

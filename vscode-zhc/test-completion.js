@@ -73,6 +73,7 @@ const mockVscode = {
     executeCommand: () => Promise.resolve(),
   },
   workspace: {
+    onDidChangeTextDocument: () => ({ dispose() {} }),
     getConfiguration: () => ({ get: (key, fallback) => fallback }),
     workspaceFolders: [],
     openTextDocument: () => Promise.resolve({}),

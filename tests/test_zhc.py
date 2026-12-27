@@ -319,6 +319,100 @@ class 诊断测试(unittest.TestCase):
                 self.assertIn("上一行 > 整数 a = 1", out.getvalue())
                 self.assertIn(stderr, out.getvalue())
 
+    def test_标识符显示中文但保留诊断原文(self):
+        for name in [r'\U00005e74\U00004ee4', r'\u5e74\u4ee4', '年令']:
+            raw = f"'{name}' undeclared (first use in this function)"
+            source = '整数 年龄 = 12;\n输出("%d", 年令);'
+            [item] = zhc.parse_diagnostics(f'{zhc._MAIN_UNIT}:2:12: error: {raw}', source)
+            self.assertIn('「年令」', item['message'])
+            self.assertIn('「年龄」', item['message'])
+            self.assertEqual(item['raw'], raw)
+            [header] = zhc.parse_diagnostics(f'other.h:2:12: error: {raw}', source)
+            self.assertNotIn('年龄', header['message'])
+        for name in [r'\U00110000', r'\ud800', r'\u000a']:
+            self.assertIn(name, zhc._translate_message(f"'{name}' undeclared"))
+        for text in [r'#error \u5e74', r'\u5e74.h: No such file or directory']:
+            self.assertIn(r'\u5e74', zhc._translate_message(text))
+        raw = r"'\U00005e74\U00004ee4' undeclared"
+        for earlier in ['// 整数 年龄;', '整数 年龄;\n整数 年级;', '输出("整数 年龄;");',
+                        '／＊\n整数 年龄;\n＊／', '{\n整数 年龄;\n}']:
+            source = earlier + '\n输出("%d", 年令);'
+            [item] = zhc.parse_diagnostics(f'{zhc._MAIN_UNIT}:{len(source.splitlines())}:3: error: {raw}', source)
+            self.assertNotIn('年龄', item['message'])
+
+    def test_分号区分语句末尾和下一行(self):
+        import contextlib
+        import io
+        for row in (2, 3):
+            raw = f"{zhc._MAIN_UNIT}:{row}:5: error: expected ';' before 'printf'"
+            source = '{\n    输出("你好")\n    输出("世界");\n}'
+            out = io.StringIO()
+            with contextlib.redirect_stderr(out):
+                zhc._print_diagnostics(raw, True, source)
+            result = out.getvalue()
+            self.assertIn('输出("你好");', result)
+            self.assertNotIn('上一行 > {', result)
+            self.assertNotIn('输出("世界");;', result)
+            self.assertIn(raw, result)
+
+    def test_输出少逗号不误报括号(self):
+        raw = r"expected ')' before '\U00005e74\U00009f84'"
+        for call in ['输出', 'printf']:
+            source = f'{call}("%d" 年龄);'
+            [item] = zhc.parse_diagnostics(f'{zhc._MAIN_UNIT}:1:1: error: {raw}', source)
+            self.assertIn('逗号', item['message'])
+            self.assertIn(f'{call}("%d", 年龄);', item['message'])
+            self.assertNotIn('右括号', item['message'])
+            self.assertEqual(item['raw'], raw)
+        for source in ['输出("%d", 年龄;', '输出("你好";', '如果 (分数 > 90 {']:
+            [item] = zhc.parse_diagnostics(f'{zhc._MAIN_UNIT}:1:1: error: {raw}', source)
+            self.assertIn('右括号', item['message'])
+
+        [item] = zhc.parse_diagnostics(f'{zhc._MAIN_UNIT}:1:1: error: {raw}', '输入("%d" 年龄);')
+        self.assertIn('逗号', item['message'])
+        self.assertIn('&', item['message'])
+        self.assertNotIn('输入("%d", 年龄)', item['message'])
+
+    def test_分号提示不会插到注释里(self):
+        for line in ['输出("http://abc") // 说明', '输出("http://abc")']:
+            self.assertEqual(zhc._semicolon_example([line], 1, "expected ';' before"),
+                             ('输出("http://abc")', False))
+
+    def test_缺少布尔头文件(self):
+        for raw in ["unknown type name 'bool'", "'true' undeclared", 'use of undeclared identifier ‘false’']:
+            self.assertIn('#包含 <布尔文件>', zhc._translate_message(raw))
+
+    def test_输入漏地址符只在明确时提示(self):
+        import contextlib
+        import io
+        warning = "format '%4d' expects argument of type 'int *', but argument 2 has type 'int' [-Wformat=]"
+        def display(source, raw=warning, name=zhc._MAIN_UNIT):
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                zhc._print_warnings(f'{name}:1:1: warning: {raw}', False, source)
+            return output.getvalue()
+        self.assertIn('输入("%4d", &年龄)', display('如果 (输入("%4d", 年龄) != 1)'))
+        self.assertIn('输入("%4d", &年龄)', display('输入("%4d", 年龄);', warning.replace('%4d', '%d')))
+        self.assertNotIn('&年龄', display('输入("%4d", 年龄);', name='other.h'))
+        self.assertNotIn('&年龄', display('输出("%4d", 年龄);'))
+        self.assertNotIn('&年龄', display('输入("%4d", 年龄);', warning.replace("has type 'int'", "has type 'double *'")))
+        self.assertNotIn('&&', display('输入("%4d", &年龄);'))
+
+    def test_真实编译器提示输入缺地址符(self):
+        # 只调用编译器，绝不执行把整数当地址的程序。
+        source = '#包含 <输入输出文件>\n整数 主函数(){\n整数 年龄 = 0;\n如果 (0) 输入("%4d", 年龄);\n返回 0;\n}'
+        _, build, stderr, code, _ = zhc._compile_program(zhc.translate(source), zhc._find_compiler(), False)
+        if build:
+            self.addCleanup(zhc._cleanup_build, build)
+        self.assertEqual(code, 0, stderr)
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            zhc._print_warnings(stderr, True, source)
+        self.assertIn('输入("%4d", &年龄)', out.getvalue())
+        self.assertIn(stderr, out.getvalue())
+
     def test_返回值诊断不能把有值与无值说反(self):
         for token in ("return", "'return'", "‘return’"):
             for detail, expected in (
@@ -417,6 +511,49 @@ class 读取测试(unittest.TestCase):
 
     def test_输出换行归一(self):
         self.assertEqual(zhc.normalize_newlines("a\r\nb\r\n"), "a\nb\n")
+
+
+class 课堂输入测试(unittest.TestCase):
+    root = pathlib.Path(__file__).resolve().parents[1]
+
+    def check_example(self, name, cases):
+        source = (self.root / '教学' / '例子' / name).read_text('utf-8')
+        self.assertTrue(zhc._needs_input(zhc.translate(source)))
+        with zhc._prepare_source(source, use_cache=False) as prepared:
+            for given, expected in cases:
+                with self.subTest(name=name, given=given):
+                    result = zhc._execute_prepared(prepared, given, 0)
+                    self.assertTrue(result['ok'], result['message'])
+                    self.assertEqual(result['output'], expected + '\n')
+
+    def test_单个整数拒绝小数后缀及溢出(self):
+        age = '第03课-问候.zhc'
+        self.assertEqual((self.root / '我的中文C/04-问年龄.zhc').read_text('utf-8'),
+                         (self.root / '教学' / '例子' / age).read_text('utf-8'))
+        for name, upper, zero, top in [(age, 150, '明年你就 1 岁了。', '明年你就 151 岁了。'),
+                                      ('第04课-及格.zhc', 100, '不及格', '及格'),
+                                      ('第05课-等级.zhc', 100, '不及格', '优秀')]:
+            prompt = '你今年几岁？' if name == age else '请输入分数：'
+            error = prompt + f'请输入 0 到 {upper} 的整数，例如 {12 if name == age else 85}。'
+            invalid = ['', '１２', '-1', str(upper + 1), '12.5', '100.5', '90abc', '1 2', '9' * 40, '00001']
+            self.check_example(name, [('0', prompt + zero), (f' +{upper} \t\r\n', prompt + top),
+                                      *[(given, error) for given in invalid]])
+
+    def test_统计按人数读完整整数(self):
+        prompt = '要统计几个人的成绩？'
+        first = prompt + '第 1 个成绩：'
+        second = first + '第 2 个成绩：'
+        error = '成绩须为 0 到 100 的整数。'
+        self.check_example('第10课-成绩统计.zhc', [
+            *[(given, prompt + '人数须为 1 到 100 的整数。')
+              for given in ['', '0', '101', '12.5', '100.5', '90abc', '9' * 40, '00001 90', '2+70 80']],
+            ('2 7.5 100', first + error), ('2 70abc 100', first + error),
+            *[('2 70 ' + given, second + error)
+              for given in ['', '100.5', '90abc', '100 abc', '101', '90 80', '9' * 40, '00001']],
+            ('2\n70\n100\n', second + '平均分 85，最高分 100'),
+            ('2 70\t100  ', second + '平均分 85，最高分 100'),
+            ('100 ' + '100 ' * 100, prompt + ''.join(f'第 {n} 个成绩：' for n in range(1, 101)) + '平均分 100，最高分 100'),
+        ])
 
 
 class 编译测试(unittest.TestCase):

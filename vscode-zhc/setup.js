@@ -14,6 +14,8 @@ const tools = {
     sha: '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964' },
   gcc: { label: 'GCC 编译器', id: 'w64devkit-2.12.0', bytes: 69533216, exe: 'w64devkit/bin/gcc.exe',
     url: 'https://github.com/skeeto/w64devkit/releases/download/v2.12.0/w64devkit-x64-2.12.0.7z.exe',
+    // 同一发布附件的 GitHub 官方 API；升级版本时与 url、大小和摘要一起更新。
+    assetUrl: 'https://api.github.com/repos/skeeto/w64devkit/releases/assets/833966976',
     sha: '1d4842404cc394b15e49978707e8995c8ba29da366bcd2c34561381ddd556d5e' },
 };
 const MB = n => (n / 1000000).toFixed(1);
@@ -123,16 +125,30 @@ async function missingTools(opts, dir) {
   ]);
   return [...(py.error || py.missingPython || py.stdout.trim() !== '42' ? ['python'] : []), ...(usableCC ? [] : ['gcc'])];
 }
-async function download(tool, dest, signal, report) {
+async function download(tool, dest, signal, report, run = exec) {
   const timer = setInterval(() => {
     try { report(`下载 ${tool.label}：${MB(fs.statSync(dest).size)} / ${MB(tool.bytes)} MB`); } catch { /* not yet created */ }
   }, 1000);
+  const attempt = (...source) => run(systemExe('curl'), [
+    '--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
+    '--proto-redir', '=https', '--connect-timeout', '20', '--speed-limit', '1024', '--speed-time', '60',
+    '--max-time', '1800', '--max-filesize', String(tool.bytes), '--output', path.basename(dest), ...source,
+  ], { cwd: path.dirname(dest), windowsHide: true, signal });
   try {
-    await exec(systemExe('curl'), ['--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
-      '--proto-redir', '=https', '--connect-timeout', '20', '--speed-limit', '1024', '--speed-time', '60', '--max-time', '1800',
-      '--max-filesize', String(tool.bytes), '--output', path.basename(dest), tool.url], { cwd: path.dirname(dest), windowsHide: true, signal });
+    signal.throwIfAborted();
+    try {
+      await attempt(tool.url);
+    } catch (error) {
+      signal.throwIfAborted();
+      // 仅在连接失败且尚未收到文件时换一次官方入口。不重下部分文件，
+      // 不重试证书、磁盘、大小或完整性错误，两条路径都由 installOne 校验。
+      if (!tool.assetUrl || ![6, 7, 28, 52, 55, 56].includes(error.code) ||
+          fs.statSync(dest, { throwIfNoEntry: false })?.size) throw error;
+      report(`${tool.label} 连接中断，正在通过 GitHub 官方备用入口重试…`);
+      await attempt('--header', 'Accept: application/octet-stream', tool.assetUrl);
+    }
   } catch (e) {
-    if (signal.aborted) throw e;
+    if (signal.aborted) throw signal.reason;
     throw new Error(`${tool.label} 下载失败。请检查网络、可用磁盘空间以及 Windows 自带的 curl 后重试。`);
   } finally { clearInterval(timer); }
 }
@@ -217,4 +233,4 @@ async function configure({root, script, configured, baseEnv, confirm, report, si
     return true;
   });
 }
-module.exports = { configure, runtime, tools, verify, environmentStamp };
+module.exports = { configure, runtime, tools, verify, environmentStamp, download };

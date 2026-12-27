@@ -2,7 +2,7 @@
   "name": "zhc",
   "displayName": "中文 C",
   "description": "用中文写 C：高亮、补全、中文报错、一键运行。支持本机 Windows x64 一键配置编程环境。",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "publisher": "zhongwen-code",
   "engines": {
     "vscode": "^1.80.0"

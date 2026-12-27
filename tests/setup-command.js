@@ -7,7 +7,7 @@ const noop=()=>({dispose(){}}), uri={scheme:'file',fsPath:path.join(__dirname,'s
 const vscode={ CompletionItemKind:{}, StatusBarAlignment:{}, ProgressLocation:{Notification:1}, env:{},
   commands:{registerCommand:(k,f)=>{commands[k]=f;return noop();},executeCommand:k=>commands[k]()},
   languages:{registerHoverProvider:noop,registerCompletionItemProvider:noop,registerOnTypeFormattingEditProvider:noop},
-  workspace:{isTrusted:true,openTextDocument:async opts=>opts,getConfiguration:()=>({get:(_,v)=>v})},
+  workspace:{onDidChangeTextDocument:noop,isTrusted:true,openTextDocument:async opts=>opts,getConfiguration:()=>({get:(_,v)=>v})},
   window:{showTextDocument:async doc=>{lesson=doc;},activeTextEditor:{document:{languageId:'zhc',uri,save:async()=>true,getText:()=>''}},
     createStatusBarItem:()=>({show(){},hide(){}}),onDidChangeActiveTextEditor:noop,
     createOutputChannel:()=>({clear(){},show(){},appendLine:s=>lines.push(s),append:s=>lines.push(s)}),
@@ -30,6 +30,7 @@ const context = {subscriptions:[],globalState:state,globalStorageUri:{scheme:'fi
 state.update = (k,v) => state.set(k,v);
 ext.activate(context);
 (async()=>{
+ await require('./setup-download')();
  assert(info[0].includes('一键配置'));assert(commands['zhc.setup']);
  vscode.workspace.isTrusted=false;await commands['zhc.run']();assert.equal(checks,0);assert.equal(runs,0);
  vscode.workspace.isTrusted=true;await commands['zhc.run']();assert.equal(checks,1);assert.equal(runs,0);

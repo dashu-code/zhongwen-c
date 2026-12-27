@@ -59,6 +59,7 @@ const mockVscode = {
     executeCommand: () => Promise.resolve(),
   },
   workspace: {
+    onDidChangeTextDocument: () => ({ dispose() {} }),
     getWorkspaceFolder(uri) {
       return this.workspaceFolders.find(folder => uri.fsPath.startsWith(folder.uri.fsPath + path.sep));
     },

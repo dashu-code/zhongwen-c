@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""中文 C（zhc）1.2.1 —— 词法翻译器
+"""中文 C（zhc）1.2.2 —— 词法翻译器
 
 把用中文关键字写的 C 代码翻译成标准 C。设计原则是"加一种拼写，不替换"：
 中英可以混写，翻译结果直接交给 gcc / clang。
@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 CACHE_VERSION = "4"
 CACHE_LIMIT = 200
 COMPILE_FLAGS = [
@@ -602,10 +602,10 @@ def translate(source: str, *, collect_non_ascii: list[str] | None = None) -> str
 DIAGNOSTIC_RULES: list[tuple[str, str]] = [
     (r"expected ';' after", "这里少了一个分号「;」"),
     (r"use of undeclared identifier '([^']+)'", "「\\1」没有声明：请检查拼写或先声明再使用"),
-    (r"expected .*';'.* before", "这里少了一个分号「;」（也可能是逗号）"),
+    (r"expected ',' or ';' before", "这里少了一个分号「;」（也可能是逗号）"),
     (r"expected ';' at end", "这一行声明少了一个分号「;」"),
     (r"expected ';' before", "这里少了一个分号「;」"),
-    (r"expected '\)' before", "这里少了一个右括号「)」"),
+    (r"^expected '\)'(?: before|$)", "这里少了一个右括号「)」"),
     (r"expected '\(' before", "这里少了一个左括号「(」"),
     (r"expected declaration or statement at end of input",
      "文件末尾可能少了一个右花括号「}」"),
@@ -663,6 +663,20 @@ def _hidden_window() -> dict:
 _GCC_QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
 
 
+_UCN = re.compile(r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
+_UNDECLARED = re.compile(r"^(?:use of undeclared identifier '([^']+)'|'([^']+)' undeclared\b)")
+
+
+def _display_name(name: str) -> str:
+    # GCC 在 C locale 下会用通用字符名表示中文。只还原标识符，不解码路径、原文或控制字符。
+    def restore(match):
+        value = int(match[1] or match[2], 16)
+        if 128 <= value <= 0x10ffff and _is_ident_char(chr(value)):
+            return chr(value)
+        return match[0]
+    return _UCN.sub(restore, name)
+
+
 def _translate_message(message: str) -> str | None:
     # 只规范化匹配用的副本；未知报错、--详细 和结构化 raw 保留原文。
     # 文件名和用户写的 #error 内容不是编译器措辞，不替换其中的标点。
@@ -673,19 +687,36 @@ def _translate_message(message: str) -> str | None:
     if missing:
         return f"找不到文件「{missing[1]}」：请检查文件名和包含路径。"
     message = message.translate(_GCC_QUOTES)
+    if re.match(r"^(?:unknown type name 'bool'|use of undeclared identifier '(?:bool|true|false)'|'(?:bool|true|false)' undeclared)", message):
+        return "使用「布尔」「真」「假」前，请检查文件开头是否有 #包含 <布尔文件>。"
     for pattern, chinese in DIAGNOSTIC_RULES:
         match = re.search(pattern, message)
         if not match:
             continue
         text = chinese
         for index, group in enumerate(match.groups(), 1):
-            text = text.replace(f"\\{index}", group)
+            text = text.replace(f"\\{index}", _display_name(group))
         return text
     return None
 
 
-def _print_warnings(stderr: str, verbose: bool) -> None:
+def _input_address_hint(raw: str, line: str) -> str | None:
+    # 仅对单个整数、单个变量且实际传了 int 的情况给出示范。指针类型不匹配时不能再加 &。
+    warning = raw.translate(_GCC_QUOTES)
+    expected = re.search(r"format '(%\d*[di])' expects argument of type 'int \*', but argument 2 has type 'int'", warning)
+    if not expected and not re.search(r"format specifies type 'int \*' but the argument has type 'int'", warning):
+        return None
+    calls = re.findall(r'\b(输入|读入|scanf)\s*[(（]\s*["“](%\d*[di])["”]\s*[,，]\s*([^\W\d]\w*)\s*[)）]', line)
+    # GCC 有时把源码中的 %4d 简写成 %d；改法仍要保留学生写的宽度。
+    if len(calls) != 1 or (expected and calls[0][1][-1] != expected[1][-1]):
+        return None
+    function, spec, name = calls[0]
+    return f'读取整数要告诉程序把数存在哪里。请检查「{name}」前是否少了 &，例如：{function}("{spec}", &{name})。'
+
+
+def _print_warnings(stderr: str, verbose: bool, source_text: str = "") -> None:
     """只展示能给出具体改法的提醒；不把成功的编译说成失败。"""
+    lines = source_text.splitlines() if stderr else []
     seen = set()
     for line in stderr.splitlines():
         match = _DIAG_LINE.search(line)
@@ -699,7 +730,9 @@ def _print_warnings(stderr: str, verbose: bool) -> None:
         elif "uninitialized" in raw:
             hint = "可能在赋值前就用了变量，请先给它一个初始值。"
         elif "-Wformat" in raw:
-            hint = _translate_message(raw) or "格式符和参数可能不匹配，请检查输入或输出的格式与参数。"
+            source = lines[int(row) - 1] if file == _MAIN_UNIT and 0 < int(row) <= len(lines) else ""
+            hint = (_input_address_hint(raw, source) or _translate_message(raw)
+                    or "格式符和参数可能不匹配，请检查输入或输出的格式与参数。")
         elif "control reaches end of non-void function" in raw:
             hint = _translate_message(raw)
         else:
@@ -723,7 +756,7 @@ def _unlocated_diagnostics(stderr: str) -> list[str]:
         if not symbol:
             symbol = re.search(r"(?:ld.lld|ld64.lld|lld-link)(?:\.exe)?: error: (?:undefined symbol|undefined reference): (.+)$", raw)
         if symbol:
-            messages.append(f"链接失败：找不到「{symbol[1]}」的定义；请检查拼写和参与链接的文件。")
+            messages.append(f"链接失败：找不到「{_display_name(symbol[1])}」的定义；请检查拼写和参与链接的文件。")
         elif re.match(r"^Undefined symbols for architecture ", raw):
             messages.append("链接失败：以下符号没有找到定义。")
         elif re.match(r'^\s+"([^"]+)", referenced from:', raw):
@@ -736,9 +769,35 @@ def _unlocated_diagnostics(stderr: str) -> list[str]:
     return list(dict.fromkeys(messages)) or ["编译失败（编译器没有给出具体信息）。"]
 
 
+def _semicolon_example(lines: list[str], index: int, raw: str) -> tuple[str, bool]:
+    """有的编译器指向语句末尾，有的指向下一条语句。只在有把握的行末示范。"""
+    def statement(line: str) -> str:
+        # 不能用 split("//")，字符串中也可能有网址。
+        for part in _INPUT_PROTECTED.finditer(line):
+            if part[0].startswith("//"):
+                return line[:part.start()].strip()
+        return line.strip()
+
+    current = statement(lines[index - 1])
+    previous = statement(lines[index - 2]) if index > 1 else ""
+
+    def plausible(line: str) -> bool:
+        if not line or line.endswith((";", "；", "。", "{", "}", "｛", "｝", ",", "，")):
+            return False
+        return bool(re.match(r"^(?:输出行?|打印行?|输入|读入|printf|scanf|puts)\s*[(（].*[)）]$", line)
+                    or re.fullmatch(r"[\w\s*]+[=＝]\s*[\w.\-+]+", line))
+
+    if "before" in raw and plausible(previous) and not plausible(current):
+        return previous, True
+    if plausible(current):
+        return current, False
+    return "", False
+
+
 def _print_diagnostics(stderr: str, verbose: bool, source_text: str = "") -> None:
     source_lines = source_text.splitlines()
-    errors = parse_diagnostics(stderr)
+    errors = parse_diagnostics(stderr, source_text)
+    seen = set()
     for item in errors:
         file, index = item["file"], item["line"]
         is_main = file == _MAIN_UNIT
@@ -746,16 +805,22 @@ def _print_diagnostics(stderr: str, verbose: bool, source_text: str = "") -> Non
         if not is_main and item["column"]:
             location += f"第 {item['column']} 列"
         message = item["message"] if item["message"] != item["raw"] else "编译器原文：" + item["raw"]
+        # 如同一行的 bool 和 true 均未定义，只显示一次相同的头文件建议。
+        if (location, message) in seen:
+            continue
+        seen.add((location, message))
         print(f"{location}：{message}", file=sys.stderr)
         if is_main and 0 < index <= len(source_lines):
-            if index > 1 and "分号" in message and "before" in item["raw"]:
-                previous = source_lines[index - 2].strip()
-                if previous:
-                    print(f"    上一行 > {previous}", file=sys.stderr)
-                    print("    （缺的分号通常在上一行末尾）", file=sys.stderr)
+            example = ""
+            if "少了一个分号" in message or "少了分号" in message:
+                example, above = _semicolon_example(source_lines, index, item["raw"])
+                if above:
+                    print(f"    上一行 > {example}", file=sys.stderr)
             current = source_lines[index - 1].strip()
             if current:
                 print(f"    > {current}", file=sys.stderr)
+            if example:
+                print(f"    试试改成 > {example};", file=sys.stderr)
     if errors:
         print(f"编译失败，共 {len(errors)} 个错误。", file=sys.stderr)
     else:
@@ -1030,7 +1095,7 @@ def compile_and_run(
             _cleanup_build(workdir)
         return compile_code
 
-    _print_warnings(compile_stderr or "", verbose)
+    _print_warnings(compile_stderr or "", verbose, original_source)
     if cached and verbose:
         print("（使用编译缓存）", file=sys.stderr)
 
@@ -1063,8 +1128,56 @@ def compile_and_run(
     return run.returncode
 
 
-def parse_diagnostics(stderr: str) -> list[dict]:
+_SIMPLE_DECL = re.compile(
+    r"^\s*(?:整数|字符|单精度|双精度|布尔|int|char|float|double|bool)\s+([^\W\d]\w*)\s*(?=[=＝;；。\[【])",
+)
+_MISSING_COMMA = re.compile(
+    r'^(?P<function>输出|打印|printf|输入|读入|scanf)\s*[(（]\s*(?:"(?:[^"\\]|\\.)*"|“[^”]*”)'
+    r'(?P<gap>\s*)(?P<name>[^\W\d]\w*)\s*[)）]\s*[;；。]?$'
+)
+
+
+def _declaration_lines(source: str) -> list[str]:
+    # 先按翻译器规则处理全角注释与引号，再遮住字面量和注释，保留原行号。
+    try:
+        normalized = normalize_fullwidth(source)
+    except 中文C错误:
+        return []
+    return _INPUT_PROTECTED.sub(lambda m: ' ' + '\n' * m[0].count('\n'), normalized).splitlines()
+
+
+def _source_hint(message: str, raw: str, line: str, row: int, code: list[str]) -> str:
+    """只使用主程序的原始行，保留原始编译器消息供 --详细 查看。"""
+    plain = raw.translate(_GCC_QUOTES)
+    if plain.startswith("expected ')'"):
+        match = _MISSING_COMMA.fullmatch(line)
+        if match:
+            if match['function'] in ('输入', '读入', 'scanf'):
+                return '输入格式和变量之间可能少了逗号「,」。读整数时还要检查变量名前是否少了 &。'
+            fixed = line[:match.start('gap')] + ', ' + line[match.end('gap'):]
+            return f"格式和参数之间可能少了逗号「,」。试试改成：{fixed}"
+    missing = _UNDECLARED.match(plain)
+    if missing:
+        name = _display_name(missing[1] or missing[2])
+        if len(name) < 2 or name.isascii() or name not in line:
+            return message
+        # 只在当前代码块中找明显的简单声明；有多个近似名字时不猜。
+        candidates = set()
+        for n in range(min(row - 1, len(code)) - 1, -1, -1):
+            if '{' in code[n] or '}' in code[n]:
+                break
+            decl = _SIMPLE_DECL.match(code[n])
+            if decl and len(decl[1]) == len(name) and sum(a != b for a, b in zip(decl[1], name)) == 1:
+                candidates.add(decl[1])
+        if len(candidates) == 1:
+            return f"「{name}」没有声明。你是不是想写「{next(iter(candidates))}」？"
+    return message
+
+
+def parse_diagnostics(stderr: str, source_text: str = "") -> list[dict]:
     """把 gcc 的报错行解析成结构化列表，供界面或测试使用。"""
+    lines = source_text.splitlines()
+    code = None
     items: list[dict] = []
     for raw_line in stderr.splitlines():
         match = _DIAG_LINE.search(raw_line)
@@ -1074,6 +1187,11 @@ def parse_diagnostics(stderr: str) -> list[dict]:
         if "error" not in kind:
             continue
         chinese = _translate_message(message)
+        if chinese and file == _MAIN_UNIT and 0 < int(line_number) <= len(lines):
+            if code is None and "undeclared" in message:
+                code = _declaration_lines(source_text)
+            row = int(line_number)
+            chinese = _source_hint(chinese, message, lines[row - 1].strip(), row, code or [])
         items.append(
             {
                 "file": file,
@@ -1131,7 +1249,7 @@ def _prepare_source(source: str, use_cache: bool):
     )
     try:
         if exe_path is None:
-            errors = parse_diagnostics(compile_stderr or "")
+            errors = parse_diagnostics(compile_stderr or "", source)
             if errors:
                 message = errors[0]["message"]
             else:

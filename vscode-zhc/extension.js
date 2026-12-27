@@ -347,16 +347,9 @@ const TO_ASCII = {
 };
 const PAIR_CLOSE = {
   "（": "）", "｛": "｝", "【": "】", "“": "”", "‘": "’",
-  "〈": "〉", "《": "》", "「": "」", "『": "』",
+  "〈": "〉", "《": "》", "＜": "＞", "「": "」", "『": "』",
 };
-const PAIR_CLOSE_ASCII = {
-  "（": ")", "｛": "}", "【": "]", "“": '"', "‘": "'",
-  "〈": ">", "《": ">", "「": '"', "『": '"',
-};
-const PAIR_OPEN = {
-  "）": "（", "｝": "｛", "】": "【", "”": "“", "’": "‘",
-  "〉": "〈", "》": "《", "」": "「", "』": "『",
-};
+const PAIR_OPEN = Object.fromEntries(Object.entries(PAIR_CLOSE).map(([left, right]) => [right, left]));
 for (let i = 0; i < 10; i += 1) {
   TO_ASCII[String.fromCharCode(0xff10 + i)] = String(i);
 }
@@ -387,8 +380,25 @@ function insideStringOrComment(text) {
   return codeLineBefore(text) === null;
 }
 
+// 仅记录由扩展自动转换的配对，不跨越已有的外层右符号。按位置跟踪，
+// 这样即使 VS Code 自己越过了英文引号，外层中文右括号仍能正确收口。
+const autoClosers = new WeakMap();
+function followClosers({ document, contentChanges, reason }) {
+  const pairs = autoClosers.get(document);
+  if (!pairs || !contentChanges.length) return;
+  if (reason || contentChanges.length !== 1) {
+    autoClosers.delete(document);
+    return;
+  }
+  const { rangeOffset, rangeLength, text } = contentChanges[0];
+  const remaining = pairs.filter(pair => rangeOffset > pair.open && rangeOffset + rangeLength <= pair.close);
+  for (const pair of remaining) pair.close += text.length - rangeLength;
+  if (remaining.length) autoClosers.set(document, remaining);
+  else autoClosers.delete(document);
+}
+
 function onTypeFormatting(document, position) {
-  if (!vscode.workspace.getConfiguration("zhc").get("autoHalfWidth", true)) {
+  if (!vscode.workspace.getConfiguration("zhc", document.uri).get("autoHalfWidth", true)) {
     return [];
   }
   const offset = document.offsetAt(position);
@@ -404,6 +414,14 @@ function onTypeFormatting(document, position) {
   const before = text.slice(0, startOffset);
   // 头文件名中的「。」是别名的一部分，不是分号。
   const line = codeLineBefore(before);
+  const pending = autoClosers.get(document);
+  if (pending?.some(pair => pair.close === offset && pair.right === typed) && text[offset] === TO_ASCII[typed] &&
+      (line !== null || QUOTES.has(PAIR_OPEN[typed]))) {
+    // 学生手动再打右符号时，越过自动补上的那一个，不重复插入。
+    return [vscode.TextEdit.replace(
+      new vscode.Range(document.positionAt(startOffset), document.positionAt(offset + 1)), TO_ASCII[typed]
+    )];
+  }
   if (line === null) return [];
   const header = /^\s*[＃#]\s*(?:包含|include)\s*([<＜《〈])[^>＞》〉]*$/u.exec(line);
   if (header && !(header[1] === "<" && TO_ASCII[typed] === ">")) {
@@ -419,11 +437,13 @@ function onTypeFormatting(document, position) {
           document.positionAt(startOffset),
           document.positionAt(offset + 1)
         ),
-        TO_ASCII[typed] + PAIR_CLOSE_ASCII[typed]
+        TO_ASCII[typed] + TO_ASCII[close]
       ),
     ];
   }
 
+  // 未自动配对的开引号先保留，避免与之后手打的中文闭引号不能配对。
+  if (QUOTES.has(typed)) return [];
   const open = PAIR_OPEN[typed];
   if (open) {
     const previous = text.slice(startOffset - 1, startOffset);
@@ -446,6 +466,26 @@ function onTypeFormatting(document, position) {
       TO_ASCII[typed]
     ),
   ];
+}
+
+async function formatOnType(document, position, ch, token) {
+  const edits = onTypeFormatting(document, position);
+  const edit = edits[0];
+  if (!edit || !edit.range.end.isAfter(position)) return edits;
+  const editor = vscode.window.activeTextEditor;
+  if (token.isCancellationRequested || editor?.document !== document || editor.selections.length !== 1 ||
+      !editor.selection.isEmpty || !editor.selection.active.isEqual(position)) return [];
+  // 普通 TextEdit 跨过光标会把它移到整对符号后面。用唯一的结束位 $0
+  // 显式保留插入点，且不把自动转换变成额外的撤销步骤。
+  const start = document.offsetAt(edit.range.start);
+  const snippet = new vscode.SnippetString(edit.newText[0] + '$0' + edit.newText.slice(1));
+  const ok = await editor.insertSnippet(snippet, edit.range, { undoStopBefore: false, undoStopAfter: false });
+  if (ok && edit.newText.length === 2 && editor.selection.active.isEqual(document.positionAt(start + 1))) {
+    const pairs = autoClosers.get(document) || [];
+    pairs.push({ open: start, close: start + 1, right: PAIR_CLOSE[ch] });
+    autoClosers.set(document, pairs);
+  }
+  return [];
 }
 
 function getOutput() {
@@ -644,6 +684,7 @@ function activate(context) {
   );
 
   context.subscriptions.push(
+    vscode.workspace.onDidChangeTextDocument(followClosers),
     vscode.commands.registerCommand('zhc.setup', async () => {
       if (await ensureTools(context, vscode.window.activeTextEditor?.document.uri, true)) {
         const choice = await vscode.window.showInformationMessage('配置完成！已实际编译并运行：你好，世界！', '开始第 1 课');
@@ -654,7 +695,7 @@ function activate(context) {
     vscode.languages.registerHoverProvider("zhc", hoverProvider()),
     vscode.languages.registerOnTypeFormattingEditProvider(
       "zhc",
-      { provideOnTypeFormattingEdits: onTypeFormatting },
+      { provideOnTypeFormattingEdits: formatOnType },
       ...ON_TYPE_TRIGGERS
     ),
     vscode.commands.registerCommand("zhc.run", () => runCurrentFile(context)),
