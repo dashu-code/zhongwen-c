@@ -34,7 +34,9 @@
 
 **[点击进入第 1 课：做一张屏幕名片](https://github.com/dashu-code/zhongwen-c/blob/main/教学/第01课-让计算机说话.md)** ← 把「世界」改成你的名字，看看程序怎么回应。
 
-[查看十课目录](https://github.com/dashu-code/zhongwen-c/blob/main/课程目录.md) · [下载课程和示例（ZIP）](https://github.com/dashu-code/zhongwen-c/releases/download/extension-1.2.1/zhc-course-1.2.1.zip)。课件不打包进扩展。
+[查看十课目录和最新示例](https://github.com/dashu-code/zhongwen-c/blob/main/课程目录.md) ← 可以直接跟着网页学，不用下载。
+
+[打开课件下载页](https://github.com/dashu-code/zhongwen-c/releases/latest) ← 想离线学习，点「下载课程和示例 ZIP」，解压后打开 `先看这里.txt`。
 
 ## 补全
 
